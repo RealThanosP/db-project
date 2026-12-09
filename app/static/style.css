@@ -246,7 +246,8 @@ input:focus-visible {
   padding: 10px 0;
   color: var(--ink);
 }
-.search button {
+.search button,
+.catalog-more button {
   border: 0;
   background: var(--accent);
   color: white;
@@ -256,7 +257,8 @@ input:focus-visible {
   font-weight: 650;
   cursor: pointer;
 }
-.search button:hover {
+.search button:hover,
+.catalog-more button:hover {
   background: #1e624e;
 }
 .search input::-webkit-search-cancel-button {
@@ -286,7 +288,8 @@ input:focus-visible {
   margin: 0;
 }
 .cart-add-button,
-.cart-remove {
+.cart-remove,
+.cart-submit button {
   border: 0;
   border-radius: 7px;
   padding: 8px 12px;
@@ -296,8 +299,17 @@ input:focus-visible {
   cursor: pointer;
 }
 .cart-add-button:hover,
-.cart-remove:hover {
+.cart-remove:hover,
+.cart-submit button:hover:not(:disabled) {
   background: #1e624e;
+}
+.cart-submit {
+  margin: 0 30px 16px;
+  text-align: right;
+}
+.cart-submit button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 .cart-add-button {
   display: inline-flex;
@@ -399,6 +411,12 @@ td small {
   border-top: 1px solid var(--line);
   color: #91a198;
   font-size: 12px;
+}
+.catalog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 .metrics {
   display: grid;

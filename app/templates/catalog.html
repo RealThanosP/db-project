@@ -1,8 +1,12 @@
-<section class="catalog workspace-section" id="catalog" aria-labelledby="catalog-title">
+{% set step = 5 %}
+{% set limit = [step, request.args.get('shown')|int(default=step)]|max %}
+{% set total = medicines|length %}
+{% set shown = [limit, total]|min %}
+<section class="catalog workspace-section" id="catalog" aria-labelledby="catalog-title" data-page-size="{{ step }}">
   <div class="section-head">
     <div>
       <p class="eyebrow">BROWSE MEDICINES</p>
-      <h2 id="catalog-title">Available catalog <span class="count">{{ medicines| length }}</span></h2>
+      <h2 id="catalog-title">Available catalog <span class="count">{{ total }}</span></h2>
     </div><span class="muted">Quantities shown in packages</span>
   </div>
   <form class="search" method="get">
@@ -29,7 +33,7 @@
       <tbody>
         {% for medicine in medicines %}<tr data-medicine-name="{{ medicine.name }}"
           data-barcode="{{ medicine.barcode }}" data-packaging="{{ medicine.packaging }}"
-          data-price="{{ medicine.price }}">
+          data-price="{{ medicine.price }}" {% if loop.index > shown %}hidden{% endif %}>
           <td>
             <div class="medicine-cell">
               <span class="medicine-icon">✚</span><span>
@@ -85,8 +89,13 @@
       </tbody>
     </table>
   </div>
-  <div class="table-footer" aria-live="polite">Showing {{ medicines|length }} medicine{{ '' if medicines|length == 1
-    else 's' }}</div>
+  <div class="table-footer catalog-footer">
+    <span class="catalog-summary" aria-live="polite">Showing {{ shown }} of {{ total }} · {{ total - shown }} remaining</span>
+    <form class="catalog-more" method="get" action="#catalog" {% if shown == total %}hidden{% endif %}>
+      {% if query %}<input type="hidden" name="q" value="{{ query }}">{% endif %}
+      <button type="submit" name="shown" value="{{ shown + step }}">Show more</button>
+    </form>
+  </div>
   <p class="search-error" role="status" hidden>Could not load the full catalog. Please reload the page to try again.</p>
 </section>
 <script src="{{ url_for('static', filename='catalog.js') }}" defer></script>

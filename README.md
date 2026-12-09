@@ -27,7 +27,7 @@ flask --app app.app --debug run
 
 Open <http://127.0.0.1:5000/> to choose a preview, or go directly to <http://127.0.0.1:5000/pharmacy> or <http://127.0.0.1:5000/warehouse>. If you make changes, and manage to not crash the backend, you can see the changes live in your browser.
 
-The app reads the secret from `.env`, or from the `SECRET_KEY` environment variable when one is set. Keep `.env` and `instance/` local. Register with a username, then select your pharmacy and sign in with that username and password. Usernames are unique within each pharmacy. Registration can create a pharmacy or join an existing one; joining currently requires no verification. Warehouse accounts are not publicly registered; warehouse staff select their workplace on the same sign-in page. The catalog uses SQLite; other workspace sections still contain sample data.
+The app reads the secret from `.env`, or from the `SECRET_KEY` environment variable when one is set. Keep `.env` and `instance/` local. Register with a username, then select your pharmacy and sign in with that username and password. Usernames are unique within each pharmacy. Registration can create a pharmacy or join an existing one; joining currently requires no verification. Warehouse accounts are not publicly registered; warehouse staff select their workplace on the same sign-in page. The catalog and order submission use SQLite; other workspace sections still contain sample data.
 
 ## Sample database data
 

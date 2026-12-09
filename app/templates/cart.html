@@ -25,6 +25,10 @@
         </table>
     </div>
     <div class="table-footer">Total: €0.00</div>
+    <form class="cart-submit" action="{{ url_for('submit_order') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" disabled>Submit order</button>
+    </form>
     <p class="cart-message" role="status" aria-live="polite"></p>
 </section>
 <script src="{{ url_for('static', filename='cart.js') }}" defer></script>

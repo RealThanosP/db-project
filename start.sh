@@ -7,4 +7,5 @@ if [ ! -x .venv/bin/python ]; then
     exit 1
 fi
 
+source .venv/bin/activate
 flask --app app.app --debug run

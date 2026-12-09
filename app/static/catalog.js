@@ -7,7 +7,10 @@
   const clear = form.querySelector(".search-clear");
   const body = catalog.querySelector("tbody");
   const count = catalog.querySelector(".count");
-  const footer = catalog.querySelector(".table-footer");
+  const summary = catalog.querySelector(".catalog-summary");
+  const more = catalog.querySelector(".catalog-more");
+  const pageSize = Number(catalog.dataset.pageSize);
+  let limit = Math.max(pageSize, body.querySelectorAll("[data-medicine-name]:not([hidden])").length);
   const empty = body.querySelector(".search-empty");
   const error = catalog.querySelector(".search-error");
 
@@ -28,30 +31,41 @@
       .split(/\s+/)
       .filter(Boolean);
     const rows = [...body.querySelectorAll("[data-medicine-name]")];
-    let visible = 0;
+    let total = 0;
     for (const row of rows) {
       const name = row.dataset.medicineName.toLocaleLowerCase();
       const barcode = row.dataset.barcode.toLocaleLowerCase();
       const match = terms.every(
         (term) => matches(name, term) || matches(barcode, term),
       );
-      row.hidden = !match;
-      if (match) visible++;
+      row.hidden = !match || total >= limit;
+      if (match) total++;
     }
     const catalogEmpty = body.querySelector(".catalog-empty");
     if (catalogEmpty) catalogEmpty.hidden = terms.length > 0 || rows.length > 0;
-    empty.hidden = visible > 0 || terms.length === 0;
-    count.textContent = visible;
-    footer.textContent = `Showing ${visible} medicine${visible === 1 ? "" : "s"}`;
+    empty.hidden = total > 0 || terms.length === 0;
+    const shown = Math.min(total, limit);
+    count.textContent = total;
+    summary.textContent = `Showing ${shown} of ${total} · ${total - shown} remaining`;
+    more.hidden = shown === total;
     clear.hidden = !input.value;
   }
 
   form.addEventListener("submit", (event) => event.preventDefault());
-  input.addEventListener("input", filter);
+  function resetSearch() {
+    limit = pageSize;
+    filter();
+  }
+  input.addEventListener("input", resetSearch);
   clear.addEventListener("click", () => {
     input.value = "";
-    filter();
+    resetSearch();
     input.focus();
+  });
+  more.addEventListener("submit", (event) => {
+    event.preventDefault();
+    limit += pageSize;
+    filter();
   });
 
   // A server-rendered ?q= page contains only matches; load all rows once so

@@ -44,7 +44,11 @@ CREATE TABLE IF NOT EXISTS "Delivery" (
     PRIMARY KEY ("id"),
     UNIQUE ("id", "order_id"),
     CHECK (state IN ('pending', 'dispatched', 'delivered')),
-    CHECK ((state = 'pending' AND dispatch_date IS NULL AND date_of_arrival IS NULL) OR (state = 'dispatched' AND dispatch_date IS NOT NULL AND date_of_arrival IS NULL) OR (state = 'delivered' AND dispatch_date IS NOT NULL AND date_of_arrival IS NOT NULL)),
+
+    CHECK ((state = 'pending' AND dispatch_date IS NULL AND date_of_arrival IS NULL) 
+    OR (state = 'dispatched' AND dispatch_date IS NOT NULL AND date_of_arrival IS NULL) 
+    OR (state = 'delivered' AND dispatch_date IS NOT NULL AND date_of_arrival IS NOT NULL)),
+
     CHECK (date_of_arrival IS NULL OR date_of_arrival >= dispatch_date),
     FOREIGN KEY ("address_id") REFERENCES "Address" ("id"),
     FOREIGN KEY ("order_id") REFERENCES "Order" ("id")

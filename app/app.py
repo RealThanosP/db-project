@@ -1,9 +1,10 @@
 import os
 import sqlite3
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from functools import wraps
-from flask import Flask, g, redirect, render_template, request, session, url_for
+from flask import Flask, g, jsonify, redirect, render_template, request, session, url_for
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
 from app.db import get_db, init_app
@@ -29,7 +30,8 @@ def pharmacy_form_id(value: str) -> int | None:
         pharmacy_id = int(value)
     except ValueError:
         return None
-    return pharmacy_id if -(2**63) <= pharmacy_id < 2**63 else None
+
+    return pharmacy_id # if -(2**63) <= pharmacy_id < 2**63 else None
 
 def create_app():
     app = Flask(__name__, instance_relative_config=True)
@@ -48,10 +50,11 @@ def create_app():
         user_id = session.get("user_id")
         g.user = None
         if user_id is not None:
-            g.user = get_db().execute('SELECT id, name, password, employer_id FROM "User" WHERE id = ?', (user_id,)).fetchone()
+            g.user = get_db().execute(get_query("find_user_from_id.sql"), (user_id,)).fetchone()
             if g.user is None:
                 session.clear()
 
+    # Custom role required decorator, to force warehouse and pharmacy workspaces to only logged in users
     def role_required(pharmacy_user):
         def decorator(view):
             @wraps(view)
@@ -81,9 +84,12 @@ def create_app():
 
         query = get_query("med_catalog.sql")
         medicines = db.execute(query, (pattern, pattern)).fetchall()
+        orders = db.execute(
+            get_query("find_orders_from_pharmacy_id.sql"), (g.user["employer_id"],)
+        ).fetchall()
 
         return render_template(
-            "pharmacy.html", view="pharmacy", medicines=medicines, query=q
+            "pharmacy.html", view="pharmacy", medicines=medicines, orders=orders, query=q
         )
 
     @app.get("/warehouse")
@@ -102,6 +108,72 @@ def create_app():
         return render_template(
             "warehouse.html", view="warehouse", medicines=medicines, query=q
         )
+
+    @app.post("/order")
+    def submit_order():
+        user_id = session.get("user_id")
+
+        if user_id is None:
+            return jsonify(error="Sign in to submit an order."), 401
+
+        db = get_db()
+        user = db.execute(get_query("find_user_from_id.sql"), (user_id,)).fetchone()
+
+        if user is None or user["employer_id"] is None:
+            return jsonify(error="A pharmacy account is required to submit an order."), 403
+
+        data = request.get_json(silent=True)
+
+        cart_user_id = data.get("user_id") if isinstance(data, dict) else None
+
+        if cart_user_id is not None and str(cart_user_id) != str(user_id):
+            return jsonify(error="Your account changed in another tab. Reload before submitting."), 403
+
+        items = data.get("items") if isinstance(data, dict) else None
+
+        if not isinstance(items, list) or not items:
+            return jsonify(error="Your cart is empty or invalid."), 400
+
+        seen = set()
+        for item in items:
+            if not isinstance(item, dict):
+                return jsonify(error="Invalid cart item."), 400
+
+            barcode, quantity = item.get("barcode"), item.get("quantity")
+
+            if (not isinstance(barcode, str)
+                or not barcode.isascii()
+                or not barcode.isdigit()
+                or len(barcode) > 19 or str(int(barcode)) != barcode or barcode in seen
+            ):
+                return jsonify(error="Invalid medicine barcode."), 400
+            
+            if (type(quantity) is not int 
+                or not 1 <= quantity <= 1_000_000):
+                return jsonify(error="Invalid medicine quantity."), 400
+
+            seen.add(barcode)
+
+
+        with db: # Start transaction
+            for barcode in seen:
+                if not db.execute(get_query("find_medicine_from_barcode.sql"), (barcode,)).fetchone():
+                    return jsonify(error="A medicine in your cart is no longer available."), 400
+
+            order_id = db.execute(
+                get_query("insert_order.sql"),
+                (datetime.now().isoformat(), "new", user_id, user["employer_id"]),
+            ).lastrowid
+
+            # When submitting order we don't care about configuring qty that we will send and what to refuse
+            # Plan is to push those orders to warehouse workers, let them configuring themselves
+            # While the app will calculate suggested qty to make everyone happy
+            db.executemany(
+                'INSERT INTO "Order_Items" (order_id, idx, wanted_qty, refused_qty, medicine_id) VALUES (?, ?, ?, 0, ?)',
+                [(order_id, index, item["quantity"], item["barcode"]) for index, item in enumerate(items, 1)],
+            )
+
+        return jsonify(order_id=order_id), 201
 
     @app.route("/login", methods=["GET", "POST"])
     def login():

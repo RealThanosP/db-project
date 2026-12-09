@@ -6,9 +6,12 @@
   const body = cart.querySelector("tbody");
   const footer = cart.querySelector(".table-footer");
   const message = cart.querySelector(".cart-message");
+  const form = cart.querySelector(".cart-submit");
+  const submit = form.querySelector('button[type="submit"]');
   const storageKey = `pharmastock-cart:${cart.dataset.userId}`;
   const maximumQuantity = 1000000;
   let items = [];
+  let submitting = false;
 
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
@@ -67,10 +70,12 @@
       }
       const remove = document.createElement("button");
       remove.type = "button";
+      remove.disabled = submitting;
       remove.className = "cart-remove";
       remove.textContent = "Remove";
       remove.setAttribute("aria-label", `Remove ${item.name} from cart`);
       remove.addEventListener("click", () => {
+        if (submitting) return;
         items = items.filter((entry) => entry.barcode !== item.barcode);
         if (save()) message.textContent = `${item.name} removed from cart.`;
         render();
@@ -78,7 +83,42 @@
       row.insertCell().append(remove);
     }
     footer.textContent = `Total: €${(total / 100).toFixed(2)}`;
+    submit.disabled = submitting || !items.length;
   }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (submitting || !items.length) return;
+    submitting = true;
+    render();
+    message.textContent = "Submitting order…";
+    try {
+      const response = await fetch(form.action, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": form.elements.csrf_token.value,
+        },
+        body: JSON.stringify({
+          user_id: cart.dataset.userId,
+          items: items.map(({ barcode, quantity }) => ({ barcode, quantity })),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not submit order.");
+      items = [];
+      if (save()) {
+        message.textContent = `Order ${result.order_id} submitted.`;
+      } else {
+        message.textContent = `Order ${result.order_id} submitted, but the saved cart could not be cleared. Check it before submitting again.`;
+      }
+    } catch (error) {
+      message.textContent = error.message || "Could not submit order. Please try again.";
+    } finally {
+      submitting = false;
+      render();
+    }
+  });
 
   catalog.addEventListener("input", (event) => {
     if (event.target.matches('.cart-add input[type="number"]')) {
@@ -90,6 +130,7 @@
   });
 
   catalog.addEventListener("click", (event) => {
+    if (submitting) return;
     const button = event.target.closest(".cart-add-button");
     if (!button) return;
     const row = button.closest("[data-barcode]");
