@@ -22,12 +22,23 @@
       <a href="{{ url_for('warehouse') }}#catalog">Catalog</a>
       <a href="{{ url_for('warehouse') }}#orders">Orders</a>
       <a href="{{ url_for('warehouse') }}#deliveries">Deliveries</a>
+      {% elif view == 'login'%}
+      <a href="{{ url_for('register') }}">Register</a>
+      {% elif view == 'register'%}
+      <a href="{{ url_for('login') }}">Sign in</a>
       {% else %}
       <a href="{{ url_for('pharmacy') }}">Pharmacy</a>
       <a href="{{ url_for('warehouse') }}">Warehouse</a>
       {% endif %}
     </nav>
-    {% if view %}<span class="preview-label">{{ view|capitalize }} workspace</span>{% endif %}
+    <div class="account-nav">
+      {% if g.user %}
+      <span>{{ g.user['name'] }}</span>
+      <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit">Sign out</button></form>
+      {% elif view not in ['login', 'register'] %}
+      <a href="{{ url_for('login') }}">Sign in</a><a href="{{ url_for('register') }}">Register</a>
+      {% endif %}
+    </div>
   </header>
   <main class="page">{% block content %}{% endblock %}</main>
   <footer>PharmaStock <span>·</span> {{ 'Catalog data and sample workspace' if view == 'pharmacy' else 'Interface

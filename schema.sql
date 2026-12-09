@@ -1,31 +1,32 @@
 CREATE TABLE IF NOT EXISTS "User" (
-    "id" VARCHAR(255) NOT NULL,
+    "id" INTEGER NOT NULL UNIQUE,
+    "username" VARCHAR(255) NOT NULL CHECK (length(trim(username)) > 0),
     "name" VARCHAR(255) NOT NULL,
     "password" VARCHAR(255) NOT NULL,
-    "employer_id" VARCHAR(255),
+    "employer_id" INTEGER,
     PRIMARY KEY ("id"),
     FOREIGN KEY ("employer_id") REFERENCES "Pharmacy" ("id")
 );
 
 CREATE TABLE IF NOT EXISTS "Pharmacy" (
-    "id" VARCHAR(255) NOT NULL,
+    "id" INTEGER NOT NULL UNIQUE,
     "VAT" INTEGER NOT NULL,
     "email" VARCHAR(255),
     "name" VARCHAR(255) NOT NULL,
-    "address_id" VARCHAR(255) NOT NULL,
+    "address_id" INTEGER NOT NULL,
     PRIMARY KEY ("id"),
     FOREIGN KEY ("address_id") REFERENCES "Address" ("id")
 );
 
 CREATE TABLE IF NOT EXISTS "Phones" (
     "phone" INTEGER NOT NULL,
-    "pharmacy_id" VARCHAR(255) NOT NULL,
+    "pharmacy_id" INTEGER NOT NULL,
     PRIMARY KEY ("phone", "pharmacy_id"),
     FOREIGN KEY ("pharmacy_id") REFERENCES "Pharmacy" ("id")
 );
 
 CREATE TABLE IF NOT EXISTS "Address" (
-    "id" VARCHAR(255) NOT NULL,
+    "id" INTEGER NOT NULL,
     "city" VARCHAR(255) NOT NULL,
     "street" VARCHAR(255) NOT NULL,
     "st_number" INTEGER,
@@ -34,12 +35,12 @@ CREATE TABLE IF NOT EXISTS "Address" (
 );
 
 CREATE TABLE IF NOT EXISTS "Delivery" (
-    "id" VARCHAR(255) NOT NULL,
+    "id" INTEGER NOT NULL,
     "state" VARCHAR(255) NOT NULL,
     "dispatch_date" DATETIME,
     "date_of_arrival" DATETIME,
-    "address_id" VARCHAR(255) NOT NULL,
-    "order_id" VARCHAR(255) NOT NULL,
+    "address_id" INTEGER NOT NULL,
+    "order_id" INTEGER NOT NULL,
     PRIMARY KEY ("id"),
     UNIQUE ("id", "order_id"),
     CHECK (state IN ('pending', 'dispatched', 'delivered')),
@@ -51,9 +52,9 @@ CREATE TABLE IF NOT EXISTS "Delivery" (
 
 CREATE TABLE IF NOT EXISTS "Delivery_Items" (
     "item_idx" INTEGER NOT NULL,
-    "delivery_id" VARCHAR(255) NOT NULL,
+    "delivery_id" INTEGER NOT NULL,
     "quantity" INTEGER NOT NULL,
-    "order_id" VARCHAR(255) NOT NULL,
+    "order_id" INTEGER NOT NULL,
     "order_item_idx" INTEGER NOT NULL,
     PRIMARY KEY ("item_idx", "delivery_id"),
     CHECK (typeof(quantity) = 'integer' AND quantity > 0),
@@ -75,7 +76,7 @@ CREATE TABLE IF NOT EXISTS "Batch" (
 
 CREATE TABLE IF NOT EXISTS "Selected_Delivery_Items_Batch" (
     "delivery_item_idx" INTEGER NOT NULL,
-    "delivery_id" VARCHAR(255) NOT NULL,
+    "delivery_id" INTEGER NOT NULL,
     "batch_id" INTEGER NOT NULL,
     "quantity_delivered_per_batch" INTEGER NOT NULL,
     PRIMARY KEY ("delivery_item_idx", "delivery_id", "batch_id"),
@@ -85,19 +86,19 @@ CREATE TABLE IF NOT EXISTS "Selected_Delivery_Items_Batch" (
 );
 
 CREATE TABLE IF NOT EXISTS "Order" (
-    "id" VARCHAR(255) NOT NULL,
+    "id" INTEGER NOT NULL UNIQUE,
     "exp_doa" DATE,
     "submit_date" DATETIME NOT NULL,
     "state" VARCHAR(255) NOT NULL,
-    "user_id" VARCHAR(255) NOT NULL,
-    "pharmacy_id" VARCHAR(255) NOT NULL,
+    "user_id" INTEGER NOT NULL,
+    "pharmacy_id" INTEGER NOT NULL,
     PRIMARY KEY ("id"),
     FOREIGN KEY ("user_id") REFERENCES "User" ("id"),
     FOREIGN KEY ("pharmacy_id") REFERENCES "Pharmacy" ("id")
 );
 
 CREATE TABLE IF NOT EXISTS "Order_Items" (
-    "order_id" VARCHAR(255) NOT NULL,
+    "order_id" INTEGER NOT NULL,
     "idx" INTEGER NOT NULL,
     "wanted_qty" INTEGER NOT NULL,
     "refused_qty" INTEGER NOT NULL,
@@ -112,7 +113,7 @@ CREATE TABLE IF NOT EXISTS "Order_Items" (
 CREATE TABLE IF NOT EXISTS "Returns" (
     "batch_id" INTEGER NOT NULL,
     "med_id" INTEGER NOT NULL,
-    "pharmacy_id" VARCHAR(255) NOT NULL,
+    "pharmacy_id" INTEGER NOT NULL,
     "return_date" DATE NOT NULL,
     "return_reason" VARCHAR(255) NOT NULL,
     "return_qty" INTEGER NOT NULL,
@@ -123,7 +124,7 @@ CREATE TABLE IF NOT EXISTS "Returns" (
 );
 
 CREATE TABLE IF NOT EXISTS "Commits" (
-    "order_id" VARCHAR(255) NOT NULL,
+    "order_id" INTEGER NOT NULL,
     "order_item_idx" INTEGER NOT NULL,
     "commited_qty" INTEGER NOT NULL,
     PRIMARY KEY ("order_id", "order_item_idx"),
@@ -159,6 +160,8 @@ CREATE TABLE IF NOT EXISTS "Medicine_Composition" (
 );
 
 CREATE INDEX IF NOT EXISTS "ix_User_employer_id" ON "User" ("employer_id");
+CREATE UNIQUE INDEX IF NOT EXISTS "ux_User_pharmacy_username" ON "User" ("employer_id", "username") WHERE "employer_id" IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS "ux_User_warehouse_username" ON "User" ("username") WHERE "employer_id" IS NULL;
 CREATE INDEX IF NOT EXISTS "ix_Pharmacy_address_id" ON "Pharmacy" ("address_id");
 CREATE INDEX IF NOT EXISTS "ix_Phones_pharmacy_id" ON "Phones" ("pharmacy_id");
 CREATE INDEX IF NOT EXISTS "ix_Delivery_address_id" ON "Delivery" ("address_id");

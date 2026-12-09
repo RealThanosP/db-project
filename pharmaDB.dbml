@@ -2,10 +2,11 @@
 
 Table User [headercolor: #175e7a] {
 	id varchar(255) [ pk, not null, unique ]
+	username varchar(255) [ not null ]
 	name varchar(255) [ not null ]
 	password varchar(255) [ not null ]
 	employer_id varchar(255)
-	Note: 'password contains a password hash, never plaintext. employer_id is optional for customer accounts; warehouse staff use NULL.'
+	Note: 'Usernames are unique within each pharmacy; warehouse usernames are unique among warehouse staff. password contains a password hash. Warehouse staff use NULL employer_id.'
 }
 
 Table Pharmacy [headercolor: #175e7a] {

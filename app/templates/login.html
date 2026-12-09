@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<section class="auth-card" aria-labelledby="login-title">
+    <p class="eyebrow">WELCOME BACK</p>
+    <h1 id="login-title">Sign in</h1>
+    <p class="auth-intro">Access your pharmacy or warehouse workspace.</p>
+    {% if error %}<p class="auth-error" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" class="auth-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="workplace">Pharmacy or workplace</label>
+        <select id="workplace" name="workplace" required>
+            <option value="">Select your workplace</option>
+            {% for pharmacy in pharmacies %}
+            <option value="pharmacy:{{ pharmacy['id'] }}" {{ 'selected' if request.form.get('workplace')=='pharmacy:'
+                ~pharmacy['id'] else '' }}>
+                {{ pharmacy['name'] }} — {{
+                pharmacy['street'] }}
+                {% if pharmacy['st_number'] is not none %}
+                {{ pharmacy['st_number'] }}
+                {% endif %},
+                {{ pharmacy['city'] }}
+            </option>{% endfor %}
+            <option value="warehouse" {{ 'selected' if request.form.get('workplace')=='warehouse' else '' }}>Warehouse
+                staff</option>
+        </select>
+        <label for="username">Username</label>
+        <input id="username" name="username" value="{{ request.form.get('username', '') }}" required
+            autocomplete="username" maxlength="255">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" required autocomplete="current-password">
+        <button type="submit">Sign in</button>
+    </form>
+    <p class="auth-link">Need an account? <a href="{{ url_for('register') }}">Register</a></p>
+</section>
+{% endblock %}

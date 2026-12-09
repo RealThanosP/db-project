@@ -27,7 +27,7 @@ flask --app app.app --debug run
 
 Open <http://127.0.0.1:5000/> to choose a preview, or go directly to <http://127.0.0.1:5000/pharmacy> or <http://127.0.0.1:5000/warehouse>. If you make changes, and manage to not crash the backend, you can see the changes live in your browser.
 
-The app reads the secret from `.env`, or from the `SECRET_KEY` environment variable when one is set. Keep `.env` and `instance/` local. The home page links to pharmacy and warehouse views. The pharmacy catalog reads from SQLite; the warehouse view still uses sample data. Authentication and order and warehouse operations are still to be built.
+The app reads the secret from `.env`, or from the `SECRET_KEY` environment variable when one is set. Keep `.env` and `instance/` local. Register with a username, then select your pharmacy and sign in with that username and password. Usernames are unique within each pharmacy. Registration can create a pharmacy or join an existing one; joining currently requires no verification. Warehouse accounts are not publicly registered; warehouse staff select their workplace on the same sign-in page. The catalog uses SQLite; other workspace sections still contain sample data.
 
 ## Sample database data
 
@@ -37,4 +37,4 @@ After setup, add fictional pharmacies, users, medicines, batches and orders with
 .venv/bin/python scripts/seed_db.py
 ```
 
-The script adds records without deleting existing data. Run it again to add another set. All generated users have the password `demo-password`, stored as a hash. Use `--database /path/to/database.sqlite` for another existing database and `--seed 42` to repeat generated values.
+The script adds records without deleting existing data. Run it again to add another set. All generated users have the password `demo-password`, stored as a hash. Their generated usernames can be found in the `User` table. Use `--database /path/to/database.sqlite` for another existing database and `--seed 42` to repeat generated values.

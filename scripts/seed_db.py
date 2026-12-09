@@ -6,7 +6,6 @@ import sqlite3
 import sys
 from datetime import date, timedelta
 from pathlib import Path
-from uuid import uuid4
 
 from faker import Faker
 from werkzeug.security import generate_password_hash
@@ -62,55 +61,49 @@ def seed_database(database: Path, seed: int | None = None) -> None:
                     )
                 medicines.append(barcode)
 
-            warehouse_user = str(uuid4())
-            connection.execute(
-                'INSERT INTO "User" (id, name, password, employer_id) VALUES (?, ?, ?, NULL)',
-                (warehouse_user, fake.name(), password_hash),
-            )
+            warehouse_user = connection.execute(
+                'INSERT INTO "User" (username, name, password, employer_id) VALUES (?, ?, ?, NULL)',
+                (fake.user_name(), fake.name(), password_hash),
+            ).lastrowid
             for _ in range(8):
-                address_id, pharmacy_id, user_id = (str(uuid4()) for _ in range(3))
-                connection.execute(
-                    'INSERT INTO "Address" (id, city, street, st_number, floor) VALUES (?, ?, ?, ?, ?)',
+                address_id = connection.execute(
+                    'INSERT INTO "Address" (city, street, st_number, floor) VALUES (?, ?, ?, ?)',
                     (
-                        address_id,
                         fake.city(),
                         fake.street_name(),
                         rng.randint(1, 150),
                         rng.randint(0, 4),
                     ),
-                )
-                connection.execute(
-                    'INSERT INTO "Pharmacy" (id, VAT, email, name, address_id) VALUES (?, ?, ?, ?, ?)',
+                ).lastrowid
+                pharmacy_id = connection.execute(
+                    'INSERT INTO "Pharmacy" (VAT, email, name, address_id) VALUES (?, ?, ?, ?)',
                     (
-                        pharmacy_id,
                         rng.randint(100000000, 999999999),
                         fake.safe_email(),
                         f"{fake.last_name()} Pharmacy",
                         address_id,
                     ),
-                )
+                ).lastrowid
                 connection.execute(
                     'INSERT INTO "Phones" (phone, pharmacy_id) VALUES (?, ?)',
                     (rng.randint(2100000000, 2199999999), pharmacy_id),
                 )
-                connection.execute(
-                    'INSERT INTO "User" (id, name, password, employer_id) VALUES (?, ?, ?, ?)',
-                    (user_id, fake.name(), password_hash, pharmacy_id),
-                )
+                user_id = connection.execute(
+                    'INSERT INTO "User" (username, name, password, employer_id) VALUES (?, ?, ?, ?)',
+                    (fake.user_name(), fake.name(), password_hash, pharmacy_id),
+                ).lastrowid
                 for order_number in range(2):
-                    order_id = str(uuid4())
                     order_date = today - timedelta(days=rng.randint(1, 30))
-                    connection.execute(
-                        'INSERT INTO "Order" (id, exp_doa, submit_date, state, user_id, pharmacy_id) VALUES (?, ?, ?, ?, ?, ?)',
+                    order_id = connection.execute(
+                        'INSERT INTO "Order" (exp_doa, submit_date, state, user_id, pharmacy_id) VALUES (?, ?, ?, ?, ?)',
                         (
-                            order_id,
                             (today + timedelta(days=rng.randint(1, 14))).isoformat(),
                             order_date.isoformat(),
                             "new" if order_number == 0 else "processing",
                             user_id if order_number == 0 else warehouse_user,
                             pharmacy_id,
                         ),
-                    )
+                    ).lastrowid
                     for item_index, barcode in enumerate(
                         rng.sample(medicines, 2), start=1
                     ):
@@ -125,11 +118,10 @@ def seed_database(database: Path, seed: int | None = None) -> None:
                                 (order_id, item_index, quantity),
                             )
                     if order_number == 1:
-                        delivery_id = str(uuid4())
-                        connection.execute(
-                            'INSERT INTO "Delivery" (id, state, address_id, order_id) VALUES (?, ?, ?, ?)',
-                            (delivery_id, "pending", address_id, order_id),
-                        )
+                        delivery_id = connection.execute(
+                            'INSERT INTO "Delivery" (state, address_id, order_id) VALUES (?, ?, ?)',
+                            ("pending", address_id, order_id),
+                        ).lastrowid
                         for item_index, quantity in connection.execute(
                             'SELECT idx, wanted_qty FROM "Order_Items" WHERE order_id = ?',
                             (order_id,),

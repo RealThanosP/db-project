@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% block title %}Register{% endblock %}
+{% block content %}
+<section class="auth-card" aria-labelledby="register-title">
+  <p class="eyebrow">PHARMACY ACCOUNT</p>
+  <h1 id="register-title">Create an account</h1>
+  <p class="auth-intro">Join an existing pharmacy or register a new one.</p>
+  {% if error %}<p class="auth-error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" class="auth-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="name">Full Name</label>
+    <input id="name" name="name" value="{{ request.form.get('name', '') }}" maxlength="255" required
+      autocomplete="name">
+    <label for="username">Choose a username</label>
+    <input id="username" name="username" value="{{ request.form.get('username', '') }}" maxlength="255" required
+      autocomplete="username">
+    <label for="password">Password (at least 8 characters)</label>
+    <input id="password" name="password" type="password" minlength="8" maxlength="1024" required
+      autocomplete="new-password">
+    <label for="confirm_password">Confirm password</label>
+    <input id="confirm_password" name="confirm_password" type="password" minlength="8" maxlength="1024" required
+      autocomplete="new-password">
+    <fieldset>
+      <legend>Pharmacy</legend>
+      <label class="radio-label"><input type="radio" name="pharmacy_mode" value="existing" {{ 'checked' if
+          request.form.get('pharmacy_mode', 'existing' )=='existing' else '' }}> Join an existing pharmacy</label>
+      <label for="pharmacy_id">Existing pharmacy</label>
+      <select id="pharmacy_id" name="pharmacy_id" data-pharmacy-mode="existing">
+        <option value="">Select a pharmacy</option>
+        {% for pharmacy in pharmacies %}<option value="{{ pharmacy['id'] }}" {{ 'selected' if
+          request.form.get('pharmacy_id')==pharmacy['id']|string else '' }}>
+          {{ pharmacy['name'] }} — {{ pharmacy['street'] }}
+          {% if pharmacy['st_number'] is not none %}
+          {{ pharmacy['st_number'] }}
+          {% endif %},
+          {{ pharmacy['city'] }}
+        </option>{% endfor %}
+      </select>
+      <label class="radio-label"><input type="radio" name="pharmacy_mode" value="new" {{ 'checked' if
+          request.form.get('pharmacy_mode')=='new' else '' }}> Register a new pharmacy</label>
+      <label for="pharmacy_name">Pharmacy name</label>
+      <input id="pharmacy_name" name="pharmacy_name" maxlength="255" data-pharmacy-mode="new"
+        value="{{ request.form.get('pharmacy_name', '') }}">
+      <label for="vat">VAT number</label>
+      <input id="vat" name="vat" inputmode="numeric" maxlength="9" data-pharmacy-mode="new"
+        value="{{ request.form.get('vat', '') }}">
+      <label for="city">City</label>
+      <input id="city" name="city" maxlength="255" data-pharmacy-mode="new" value="{{ request.form.get('city', '') }}">
+      <label for="street">Street</label>
+      <input id="street" name="street" maxlength="255" data-pharmacy-mode="new"
+        value="{{ request.form.get('street', '') }}">
+      <label for="email">Pharmacy email (optional)</label>
+      <input id="email" name="email" type="email" maxlength="255" data-pharmacy-mode="new"
+        value="{{ request.form.get('email', '') }}">
+    </fieldset>
+    <button type="submit">Create account</button>
+  </form>
+  <p class="auth-link">Already have an account? <a href="{{ url_for('login') }}">Sign in</a></p>
+</section>
+<script src="{{ url_for('static', filename='register.js') }}" defer></script>
+{% endblock %}

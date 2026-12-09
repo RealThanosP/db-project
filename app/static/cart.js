@@ -6,7 +6,7 @@
   const body = cart.querySelector("tbody");
   const footer = cart.querySelector(".table-footer");
   const message = cart.querySelector(".cart-message");
-  const storageKey = "pharmastock-cart";
+  const storageKey = `pharmastock-cart:${cart.dataset.userId}`;
   const maximumQuantity = 1000000;
   let items = [];
 
