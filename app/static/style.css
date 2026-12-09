@@ -585,3 +585,22 @@ footer span {
     white-space: nowrap;
   }
 }
+
+.order-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 30px 16px; }
+.order-filters a { padding: 7px 12px; border: 1px solid var(--line); border-radius: 20px; color: var(--ink); text-decoration: none; }
+.order-filters a[aria-current] { background: var(--accent); color: white; border-color: var(--accent); }
+.order-filters span { font-size: .85em; opacity: .8; }
+#orders th, #orders td { padding-left: 12px; padding-right: 12px; }
+#orders th:first-child, #orders td:first-child { padding-left: 24px; }
+#orders th:last-child, #orders td:last-child { padding-right: 24px; }
+.arrival-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.arrival-form input, .arrival-form button { font: inherit; padding: 5px; }
+.arrival-message { font-size: .8em; }
+.order-id { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.order-details-toggle { font: inherit; color: var(--accent); background: transparent; border: 0; cursor: pointer; }
+.order-details-row td { background: #fafcfb; }
+.order-details { display: grid; gap: 10px; white-space: normal; }
+.order-medicine { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }
+.order-medicine span { white-space: nowrap; }
+.order-details p { margin: 8px 0; }
+@media (max-width: 650px) { .order-filters { margin-left: 20px; margin-right: 20px; } }

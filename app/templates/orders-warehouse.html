@@ -1,0 +1,107 @@
+<section class="catalog workspace-section" id="orders" aria-labelledby="orders-title">
+    <div class="section-head">
+        <div>
+            <p class="eyebrow">ALL PHARMACIES</p>
+            <h2 id="orders-title">Orders <span class="count">{{ matching_order_ids|length }}</span></h2>
+        </div>
+    </div>
+    <nav class="order-filters" aria-label="Filter orders by status">
+        {% for status in order_statuses %}
+        <a href="{{ url_for('warehouse', order_status=status, order_q=order_search) }}#orders"
+            data-status="{{ status }}" {% if status==order_status %}aria-current="page" {% endif %}>
+            {{ status|replace('_', ' ')|capitalize }}
+            <span>{{ order_counts[status] }}</span>
+        </a>
+        {% endfor %}
+    </nav>
+    <form class="search order-search" method="get" action="#orders">
+        <label class="sr-only" for="order-q">Search orders by number, pharmacy, employee, medicine, date or
+            status</label>
+        <span aria-hidden="true">⌕</span><input id="order-q" name="order_q" type="search" value="{{ order_search }}"
+            placeholder="Search orders, pharmacy or medicine">
+        <input type="hidden" name="order_status" value="{{ order_status }}">
+        <button type="button" class="search-clear" hidden>Clear</button>
+        <noscript><button type="submit">Search</button></noscript>
+    </form>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Order</th>
+                    <th>Pharmacy</th>
+                    <th>Date</th>
+                    <th>Submitted by</th>
+                    <th>Estimated total</th>
+                    <th>Status</th>
+                    <th>Expected arrival</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for order in orders %}
+                <tr data-order data-id="{{ order.id }}" data-pharmacy="{{ order.pharmacy }}"
+                    data-submitted-by="{{ order.submitted_by }}" data-date="{{ order.submit_date[:10] }}"
+                    data-state="{{ order.state }}"
+                    data-medicines="{{ order_items.get(order.id, [])|map(attribute='name')|join('|') }}" {% if order.id
+                    not in matching_order_ids %}hidden{% endif %}>
+                    <td>
+                        <div class="order-id"><span class="mono">#ORD-{{ order.id }}</span>
+                            <button type="button" class="order-details-toggle" aria-expanded="false"
+                                aria-controls="order-details-{{ order.id }}" hidden>
+                                View
+                            </button>
+                        </div>
+                    </td>
+                    <td>{{ order.pharmacy }}</td>
+                    <td>{{ order.submit_date[:10] }}</td>
+                    <td>{{ order.submitted_by }}</td>
+                    <td>€{{ '%.2f'|format(order.estimated_total) }}</td>
+                    <td>{{ order.state|replace('_', ' ')|capitalize }}</td>
+                    <td>
+                        <form class="arrival-form" method="post"
+                            action="{{ url_for('update_order_arrival', order_id=order.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                            <input type="hidden" name="order_status" value="{{ order_status }}"><input type="hidden"
+                                name="order_q" value="{{ order_search }}">
+
+                            <label class="sr-only" for="arrival-{{ order.id }}">
+                                Expected arrival for order {{ order.id}}
+                            </label>
+
+                            <input id="arrival-{{ order.id }}" name="exp_doa" type="date"
+                                value="{{ order.exp_doa or '' }}">
+
+                            <noscript>
+                                <button type="submit">Save</button></noscript><span class="arrival-message"
+                                role="status" aria-live="polite"></span>
+                        </form>
+                    </td>
+                </tr>
+                <tr class="order-details-row" id="order-details-{{ order.id }}" {% if order.id not in matching_order_ids
+                    %}hidden{% endif %}>
+                    <td colspan="7">
+                        <div class="order-details" aria-label="Medicines for order {{ order.id }}">
+                            {% for item in order_items.get(order.id, []) %}
+                            <div class="order-medicine"><strong>{{ item.name }}</strong>
+                                <span class="mono">{{item.barcode }}</span>
+                                <span>Requested: {{ item.wanted_qty }}</span>
+                                <span>Reserved:{{ item.reserved_qty }}</span>
+                                <span>Pending delivery: {{ item.pending_qty }}</span>
+                                <span>Shipped: {{ item.shipped_qty }}</span>
+                                <span>Refused: {{ item.refused_qty }}</span>
+                            </div>
+                            {% else %}
+                            <p>No medicines in this order.</p>
+                            {% endfor %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+                <tr class="orders-empty" {% if matching_order_ids %}hidden{% endif %}>
+                    <td colspan="7" class="empty">No orders match this filter.</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+<script src="{{ url_for('static', filename='orders-warehouse.js') }}" defer></script>

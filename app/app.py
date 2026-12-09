@@ -1,7 +1,7 @@
 import os
 import sqlite3
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from functools import wraps
 from flask import Flask, g, jsonify, redirect, render_template, request, session, url_for
@@ -120,12 +120,62 @@ def create_app():
         customers = db.execute(get_query("customer_catalog.sql")).fetchall()
         matching_customer_ids = {customer["id"] for customer in customers
                                  if customer_matches(customer, customer_query)}
+        order_status = request.args.get("order_status", "new")
+
+        statuses = ("all", "new", "processing", "partially_delivered", "completed", "cancelled")
+
+        if order_status not in statuses:
+            order_status = "new"
+
+        order_search = request.args.get("order_q", "").strip()
+        orders = db.execute(get_query("find_all_orders.sql")).fetchall()
+
+        order_items = {}
+        all_order_items = db.execute(get_query("find_all_order_items.sql"))
+        for item in all_order_items:
+            order_items.setdefault(item["order_id"], []).append(item)
+
+        order_counts = {status: sum(order["state"] == status for order in orders) for status in statuses if status != "all"}
+
+        order_counts["all"] = len(orders)
+        def order_matches(order):
+            fields = [str(order["id"]), f'ord-{order["id"]}', order["pharmacy"],
+                      order["submitted_by"], order["state"].replace("_", " "), order["submit_date"][:10]]
+
+            fields += [item["name"] for item in order_items.get(order["id"], [])]
+            def subsequence(field, term):
+                letters = iter(field.lower())
+                return all(any(character == letter for character in letters) for letter in term)
+            return all(any(subsequence(field, term) for field in fields) for term in order_search.lower().split())
+        matching_order_ids = {order["id"] for order in orders if (order_status == "all" or order["state"] == order_status) and order_matches(order)}
 
         return render_template(
             "warehouse.html", view="warehouse", medicines=medicines, query=q,
             customers=customers, customer_query=customer_query,
-            matching_customer_ids=matching_customer_ids
+            matching_customer_ids=matching_customer_ids, 
+            orders=orders, order_items=order_items,
+            order_status=order_status, order_statuses=statuses, order_counts=order_counts,
+            order_search=order_search, matching_order_ids=matching_order_ids
         )
+
+    @app.post("/warehouse/orders/<int:order_id>/arrival")
+    @role_required(False)
+    def update_order_arrival(order_id):
+        arrival = request.form.get("exp_doa", "").strip()
+        if arrival:
+            try:
+                if date.fromisoformat(arrival).isoformat() != arrival:
+                    raise ValueError
+            except ValueError:
+                return "Enter a valid date in YYYY-MM-DD format.", 400
+        db = get_db()
+        with db:
+            cursor = db.execute(get_query("update_order_arrival.sql"), (arrival or None, order_id))
+        if cursor.rowcount == 0:
+            return "Order not found.", 404
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return jsonify(exp_doa=arrival)
+        return redirect(url_for("warehouse", order_status=request.form.get("order_status", "new"), order_q=request.form.get("order_q", "")) + "#orders")
 
     @app.post("/order")
     def submit_order():
@@ -246,6 +296,8 @@ def create_app():
             city = request.form.get("city", "").strip()
             street = request.form.get("street", "").strip()
             email = request.form.get("email", "").strip()
+
+            #TODO LOOK HERE
             # Have to add this in frontend
             st_name = None
             floor = None
@@ -276,15 +328,9 @@ def create_app():
                 try:
                     with db:
                         if mode == "new":
-                            address_id = db.execute(
-                                get_query("insert_address.sql"), (city, street, st_name, floor)
-                            ).lastrowid
-                            pharmacy_id = db.execute(
-                                get_query("insert_pharmacy.sql"), (int(vat), email or None, pharmacy_name, address_id)
-                            ).lastrowid
-                        user_id = db.execute(
-                            get_query("insert_user.sql"), (username, name, password_hash, pharmacy_id)
-                        ).lastrowid
+                            address_id = db.execute(get_query("insert_address.sql"), (city, street, st_name, floor)).lastrowid
+                            pharmacy_id = db.execute(get_query("insert_pharmacy.sql"), (int(vat), email or None, pharmacy_name, address_id)).lastrowid
+                        user_id = db.execute(get_query("insert_user.sql"), (username, name, password_hash, pharmacy_id)).lastrowid
                 except sqlite3.IntegrityError as exc:
                     if mode != "existing" or "User.employer_id, User.username" not in str(exc):
                         raise
