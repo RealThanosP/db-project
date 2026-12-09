@@ -13,6 +13,7 @@ from app.db import get_db, init_app
 QUERY_DIR = Path(__file__).resolve().parent / "queries"
 
 def _secret_from_env_file(path: Path) -> str | None:
+    """Loads env file parameters"""
     if not path.is_file():
         return None
 
@@ -23,7 +24,19 @@ def _secret_from_env_file(path: Path) -> str | None:
     return None
 
 def get_query(filename):
+    """Helper to get queries from .sql files"""
     return (QUERY_DIR / filename).read_text(encoding="utf-8").strip().rstrip(";")
+
+def customer_matches(customer, search):
+    """Checks for matching customers with search query"""
+    fields = [(customer[field] or "").lower() for field in ("name", "city", "email", "vat")]
+    fields.extend((customer["phones"] or "").split(", "))
+
+    def matches(field, term):
+        letters = iter(field)
+        return all(any(character == letter for character in letters) for letter in term)
+
+    return all(any(matches(field, term) for field in fields) for term in search.lower().split())
 
 def pharmacy_form_id(value: str) -> int | None:
     try:
@@ -96,17 +109,22 @@ def create_app():
     @role_required(False)
     def warehouse():
         q = request.args.get("q", "").strip()
+        customer_query = request.args.get("customer_q", "").strip()
         # Reservations and pending deliveries can overlap for the same order item.
         # Count the larger of the two, as the schema does, without joining batches
         # and order items together (which would multiply their quantities).
         pattern = "%" + q + "%"
         db = get_db()
-        query = get_query("med_catalog.sql")
 
-        medicines = db.execute(query, (pattern, pattern)).fetchall()
+        medicines = db.execute(get_query("med_catalog.sql"), (pattern, pattern)).fetchall()
+        customers = db.execute(get_query("customer_catalog.sql")).fetchall()
+        matching_customer_ids = {customer["id"] for customer in customers
+                                 if customer_matches(customer, customer_query)}
 
         return render_template(
-            "warehouse.html", view="warehouse", medicines=medicines, query=q
+            "warehouse.html", view="warehouse", medicines=medicines, query=q,
+            customers=customers, customer_query=customer_query,
+            matching_customer_ids=matching_customer_ids
         )
 
     @app.post("/order")
