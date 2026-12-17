@@ -234,11 +234,19 @@ def create_app():
             ).lastrowid
 
             # When submitting order we don't care about configuring qty that we will send and what to refuse
-            # Plan is to push those orders to warehouse workers, let them configuring themselves
-            # While the app will calculate suggested qty to make everyone happy
+            # Plan is to push those orders to warehouse workers, let them configuring the quantities
+            
+            # While the app will calculate suggested qty to make everyone happy in warehouse side
+            # refused_qty = 0 by default until the warehouse worker changes it based on real inventory
+            refused_qty = 0
+            
+            # we use enumerate(items, 1) so the index number 
+            # starts at 1 for use inside the database so orders are like [1, 2, 3 ...] inside the database
+            item_list = [(order_id, index, item["quantity"], refused_qty, item["barcode"]) for index, item in enumerate(items, 1)]
+            
             db.executemany(
-                'INSERT INTO "Order_Items" (order_id, idx, wanted_qty, refused_qty, medicine_id) VALUES (?, ?, ?, 0, ?)',
-                [(order_id, index, item["quantity"], item["barcode"]) for index, item in enumerate(items, 1)],
+                get_query("insert_order_item.sql"),
+                item_list,
             )
 
         return jsonify(order_id=order_id), 201
@@ -326,7 +334,7 @@ def create_app():
             if error is None:
                 password_hash = generate_password_hash(password)
                 try:
-                    with db:
+                    with db: # Start transaction
                         if mode == "new":
                             address_id = db.execute(get_query("insert_address.sql"), (city, street, st_name, floor)).lastrowid
                             pharmacy_id = db.execute(get_query("insert_pharmacy.sql"), (int(vat), email or None, pharmacy_name, address_id)).lastrowid
