@@ -227,7 +227,7 @@ def create_app():
                 db.rollback()
                 return "Start processing this order before reserving stock.", 409
 
-            indices = [row["idx"] for row in db.execute('', (order_id,))]
+            indices = [row["idx"] for row in db.execute(get_query("find_indeces_order_items.sql"), (order_id,))]
             expected = {f"quantity_{idx}" for idx in indices}
             submitted = {key for key in request.form if key.startswith("quantity_")}
 

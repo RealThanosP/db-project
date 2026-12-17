@@ -74,6 +74,7 @@ class SubmitOrderTests(unittest.TestCase):
         page = self.client.get("/pharmacy", query_string={"pharmacy_id": other_pharmacy}).get_data(as_text=True)
         self.assertIn(f"#ORD-{own_order}<", page)
         self.assertIn("€7.50", page)
+        self.assertIn("€0.00", page)
         self.assertIn("Colleague", page)
         self.assertNotIn("Outside employee", page)
 
