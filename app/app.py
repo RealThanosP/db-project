@@ -131,9 +131,31 @@ def create_app():
         orders = db.execute(get_query("find_all_orders.sql")).fetchall()
 
         order_items = {}
+        demand_by_medicine = {}
+        order_info = {order["id"]: order for order in orders}
         all_order_items = db.execute(get_query("find_all_order_items.sql"))
         for item in all_order_items:
             order_items.setdefault(item["order_id"], []).append(item)
+            if order_info[item["order_id"]]["state"] in ("new", "processing", "partially_delivered"):
+                demand_by_medicine.setdefault(item["barcode"], []).append(item)
+
+        suggestions = {}
+        for items in demand_by_medicine.values():
+            demands = []
+            for item in items:
+                covered = max(item["reserved_qty"], item["pending_qty"])
+                remaining = max(0, item["wanted_qty"] - item["refused_qty"] - item["shipped_qty"] - covered)
+                demands.append((item, covered, remaining))
+            total_demand = sum(remaining for _, _, remaining in demands)
+            supply = min(items[0]["available"], total_demand)
+            allocations = []
+            for item, covered, remaining in demands:
+                share, remainder = divmod(supply * remaining, total_demand) if total_demand else (0, 0)
+                allocations.append([item, covered, share, remainder])
+            extra = supply - sum(share for _, _, share, _ in allocations)
+            allocations.sort(key=lambda entry: (-entry[3], order_info[entry[0]["order_id"]]["submit_date"], entry[0]["order_id"], entry[0]["idx"]))
+            for index, (item, covered, share, _) in enumerate(allocations):
+                suggestions[(item["order_id"], item["idx"])] = covered + share + (index < extra)
 
         order_counts = {status: sum(order["state"] == status for order in orders) for status in statuses if status != "all"}
 
@@ -155,7 +177,7 @@ def create_app():
             matching_customer_ids=matching_customer_ids, 
             orders=orders, order_items=order_items,
             order_status=order_status, order_statuses=statuses, order_counts=order_counts,
-            order_search=order_search, matching_order_ids=matching_order_ids
+            order_search=order_search, matching_order_ids=matching_order_ids, suggestions=suggestions
         )
 
     @app.post("/warehouse/orders/<int:order_id>/arrival")
@@ -176,6 +198,71 @@ def create_app():
         if request.headers.get("X-Requested-With") == "XMLHttpRequest":
             return jsonify(exp_doa=arrival)
         return redirect(url_for("warehouse", order_status=request.form.get("order_status", "new"), order_q=request.form.get("order_q", "")) + "#orders")
+
+    @app.post("/warehouse/orders/<int:order_id>/start")
+    @role_required(False)
+    def start_order_processing(order_id):
+        db = get_db()
+        with db:
+            updated = db.execute('UPDATE "Order" SET state = ? WHERE id = ? AND state = ?',
+                                 ("processing", order_id, "new"))
+        if not updated.rowcount:
+            return "Order not found or no longer new. Reload the page.", 409
+        return redirect(url_for("warehouse", order_status="processing", open_order=order_id) + "#orders")
+
+    @app.post("/warehouse/orders/<int:order_id>/reservations")
+    @role_required(False)
+    def update_order_reservations(order_id):
+        db = get_db()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+
+            order = db.execute(get_query("find_order_state.sql"), (order_id,)).fetchone()
+
+            if order is None:
+                db.rollback()
+                return "Order not found.", 404
+
+            if order["state"] not in ("processing", "partially_delivered"):
+                db.rollback()
+                return "Start processing this order before reserving stock.", 409
+
+            indices = [row["idx"] for row in db.execute('', (order_id,))]
+            expected = {f"quantity_{idx}" for idx in indices}
+            submitted = {key for key in request.form if key.startswith("quantity_")}
+
+            if not indices or submitted != expected or any(len(request.form.getlist(key)) != 1 for key in expected):
+                db.rollback()
+                return "Order items changed. Reload and try again.", 400
+
+            changes = []
+            for idx in indices:
+                raw_qty = request.form[f"quantity_{idx}"]
+                if not raw_qty.isascii() or not raw_qty.isdigit() or len(raw_qty) > 9:
+                    db.rollback()
+                    return "Enter a non-negative whole number for each medicine.", 400
+
+                quantity = int(raw_qty)
+                item = db.execute(get_query("find_order_item_reservation.sql"), (order_id, idx)).fetchone()
+                delta = max(quantity, item["pending_qty"]) - max(item["reserved_qty"], item["pending_qty"])
+                changes.append((delta, idx, quantity))
+
+            for _, idx, quantity in sorted(changes):
+                item = db.execute(get_query("find_order_item_reservation.sql"), (order_id, idx)).fetchone()
+                remaining = item["wanted_qty"] - item["refused_qty"] - item["shipped_qty"]
+                increase = max(quantity, item["pending_qty"]) - max(item["reserved_qty"], item["pending_qty"])
+
+                if quantity > remaining or increase > max(0, item["stock"] - item["committed"]):
+                    db.rollback()
+                    return "Reservation exceeds the remaining order quantity or available stock. Reload and try again.", 409
+
+                db.execute(get_query("update_order_reservation.sql"), (order_id, idx, quantity))
+            db.commit()
+        except sqlite3.IntegrityError:
+            db.rollback()
+            return "The reservation conflicts with current stock or delivery quantities. Reload and try again.", 409
+
+        return redirect(url_for("warehouse", order_status=order["state"], open_order=order_id) + "#orders")
 
     @app.post("/order")
     def submit_order():

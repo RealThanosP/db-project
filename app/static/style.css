@@ -600,7 +600,18 @@ footer span {
 .order-details-toggle { font: inherit; color: var(--accent); background: transparent; border: 0; cursor: pointer; }
 .order-details-row td { background: #fafcfb; }
 .order-details { display: grid; gap: 10px; white-space: normal; }
+.order-details-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.reservation-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.reservation-controls[hidden] { display: none; }
 .order-medicine { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }
 .order-medicine span { white-space: nowrap; }
+.reservation-form { display: grid; gap: 10px; }
+.reservation-form input { width: 75px; font: inherit; }
+.order-action { width: fit-content; padding: 8px 14px; border: 1px solid var(--accent); border-radius: 7px; font: inherit; font-weight: 600; cursor: pointer; transition: background-color .15s, color .15s; }
+.order-action-primary { background: var(--accent); color: white; }
+.order-action-primary:hover { background: #1e624e; }
+.order-action-secondary { background: var(--white); color: var(--accent); }
+.order-action-secondary:hover { background: var(--soft); }
+.order-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .order-details p { margin: 8px 0; }
 @media (max-width: 650px) { .order-filters { margin-left: 20px; margin-right: 20px; } }

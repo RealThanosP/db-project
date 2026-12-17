@@ -8,6 +8,22 @@
   const filters = [...section.querySelectorAll('.order-filters a')];
   const clear = search.querySelector('.search-clear');
   const empty = section.querySelector('.orders-empty');
+  const more = section.querySelector('.orders-more');
+  const summary = section.querySelector('.orders-summary');
+  const pageSize = Number(section.dataset.pageSize);
+  let limit = Math.max(pageSize, rows.filter((row) => !row.hidden).length);
+  const modeToggle = section.querySelector('.orders-mode-toggle');
+  const processingControls = [...section.querySelectorAll('[data-processing-control]')];
+  const dateInputs = [...section.querySelectorAll('.arrival-form [name=exp_doa]')];
+  function setProcessingMode(enabled) {
+    processingControls.forEach((control) => { control.hidden = !enabled; });
+    dateInputs.forEach((dateInput) => { dateInput.readOnly = !enabled; });
+    modeToggle.setAttribute('aria-pressed', String(enabled));
+    modeToggle.textContent = enabled ? 'Back to viewing' : 'Start processing';
+  }
+  modeToggle.hidden = false;
+  setProcessingMode(new URLSearchParams(window.location.search).has('open_order'));
+  modeToggle.addEventListener('click', () => setProcessingMode(modeToggle.getAttribute('aria-pressed') !== 'true'));
 
   function matches(text, term) {
     let position = 0;
@@ -26,12 +42,15 @@
         ...row.dataset.medicines.split('|')].map((field) => field.toLowerCase());
       const match = (statusInput.value === 'all' || row.dataset.state === statusInput.value)
         && terms.every((term) => fields.some((field) => matches(field, term)));
-      row.hidden = !match;
+      row.hidden = !match || count >= limit;
       const toggle = row.querySelector('.order-details-toggle');
-      document.getElementById(toggle.getAttribute('aria-controls')).hidden = !match || toggle.getAttribute('aria-expanded') !== 'true';
+      document.getElementById(toggle.getAttribute('aria-controls')).hidden = row.hidden || toggle.getAttribute('aria-expanded') !== 'true';
       if (match) count++;
     }
     section.querySelector('.count').textContent = count;
+    const shown = Math.min(count, limit);
+    summary.textContent = `Showing ${shown} of ${count} · ${count - shown} remaining`;
+    more.hidden = shown === count;
     empty.hidden = count > 0;
     clear.hidden = !input.value;
     section.querySelectorAll('.arrival-form [name=order_q]').forEach((field) => { field.value = input.value; });
@@ -40,6 +59,10 @@
   rows.forEach((row) => {
     const toggle = row.querySelector('.order-details-toggle');
     toggle.hidden = false;
+    if (new URLSearchParams(window.location.search).get('open_order') === row.dataset.id) {
+      toggle.setAttribute('aria-expanded', 'true');
+      toggle.textContent = 'Hide';
+    }
     toggle.addEventListener('click', () => {
       const expanded = toggle.getAttribute('aria-expanded') !== 'true';
       toggle.setAttribute('aria-expanded', String(expanded));
@@ -48,15 +71,23 @@
     });
   });
   search.addEventListener('submit', (event) => event.preventDefault());
-  input.addEventListener('input', filter);
-  clear.addEventListener('click', () => { input.value = ''; filter(); input.focus(); });
+  input.addEventListener('input', () => { limit = pageSize; filter(); });
+  clear.addEventListener('click', () => { input.value = ''; limit = pageSize; filter(); input.focus(); });
   filters.forEach((link) => link.addEventListener('click', (event) => {
     event.preventDefault();
     statusInput.value = link.dataset.status;
+    limit = pageSize;
     filters.forEach((filterLink) => filterLink.removeAttribute('aria-current'));
     link.setAttribute('aria-current', 'page');
     filter();
   }));
+  more.addEventListener('submit', (event) => { event.preventDefault(); limit += pageSize; filter(); });
+  section.querySelectorAll('.use-suggestion').forEach((button) => {
+    button.hidden = false;
+    button.addEventListener('click', () => {
+      document.getElementById(button.dataset.target).value = button.dataset.quantity;
+    });
+  });
   section.querySelectorAll('.arrival-form').forEach((form) => {
     const dateInput = form.querySelector('[name=exp_doa]');
     const message = form.querySelector('.arrival-message');

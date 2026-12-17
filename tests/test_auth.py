@@ -19,7 +19,7 @@ class AuthenticationTests(unittest.TestCase):
         with closing(sqlite3.connect(self.database)) as db, db:
             self.address_id = db.execute('INSERT INTO "Address" (city, street) VALUES (?, ?)', ("City", "Street")).lastrowid
             self.pharmacy_id = db.execute('INSERT INTO "Pharmacy" (VAT, name, address_id) VALUES (?, ?, ?)', (123456789, "Existing", self.address_id)).lastrowid
-            db.execute('INSERT INTO "User" (username, name, password, employer_id) VALUES (?, ?, ?, ?)', ("staff", "Staff", generate_password_hash("test-password"), None))
+            self.staff_id = db.execute('INSERT INTO "User" (username, name, password, employer_id) VALUES (?, ?, ?, ?)', ("staff", "Staff", generate_password_hash("test-password"), None)).lastrowid
         app = create_app()
         app.config.update(TESTING=True, DATABASE=str(self.database), SECRET_KEY="test", WTF_CSRF_ENABLED=False)
         self.client = app.test_client()
@@ -27,13 +27,16 @@ class AuthenticationTests(unittest.TestCase):
     def form(self, **extra):
         return {"name": "Alice", "username": "alice", "password": "password1", "confirm_password": "password1", **extra}
 
-    def test_register_existing(self):
+    def test_register_existing_and_submit_order(self):
         response = self.client.post("/register", data=self.form(pharmacy_mode="existing", pharmacy_id=self.pharmacy_id))
         self.assertEqual(response.status_code, 302)
         with closing(sqlite3.connect(self.database)) as db, db:
             password, employer = db.execute('SELECT password, employer_id FROM "User" WHERE username = ?', ("alice",)).fetchone()
             self.assertTrue(check_password_hash(password, "password1"))
             self.assertEqual(employer, self.pharmacy_id)
+            db.execute('INSERT INTO "Medicine" VALUES (?, ?, ?, ?, ?)', (123, "Medicine", "tablet", 10, 2.5))
+        response = self.client.post("/order", json={"items": [{"barcode": "123", "quantity": 2}]})
+        self.assertEqual(response.status_code, 201)
 
     def test_register_new_pharmacy(self):
         response = self.client.post("/register", data=self.form(pharmacy_mode="new", pharmacy_name="New Pharmacy", vat="987654321", city="Patras", street="Main"))
@@ -80,6 +83,11 @@ class AuthenticationTests(unittest.TestCase):
             self.assertNotEqual(users[0][0], users[1][0])
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute('INSERT INTO "User" (username, name, password, employer_id) VALUES (?, ?, ?, ?)', ("alice", "A", "hash", self.pharmacy_id))
+
+    def test_changed_account_rejects_stale_cart(self):
+        self.client.post("/register", data=self.form(pharmacy_mode="existing", pharmacy_id=self.pharmacy_id))
+        response = self.client.post("/order", json={"user_id": self.staff_id, "items": [{"barcode": "123", "quantity": 1}]})
+        self.assertEqual(response.status_code, 403)
 
     def test_csrf_is_required(self):
         self.client.application.config["WTF_CSRF_ENABLED"] = True

@@ -1,9 +1,22 @@
-<section class="catalog workspace-section" id="orders" aria-labelledby="orders-title">
+{% set step = 5 %}
+{% set total = matching_order_ids|length %}
+{% set ns = namespace(position=0, open_position=0) %}
+{% for order in orders %}
+{% if order.id in matching_order_ids %}
+{% set ns.position = ns.position + 1 %}
+{% if order.id|string == request.args.get('open_order', '') %}{% set ns.open_position = ns.position %}{% endif %}
+{% endif %}
+{% endfor %}
+{% set limit = [step, request.args.get('orders_shown')|int(default=step), ns.open_position]|max %}
+{% set shown = [limit, total]|min %}
+<section class="catalog workspace-section" id="orders" aria-labelledby="orders-title" data-page-size="{{ step }}">
     <div class="section-head">
         <div>
             <p class="eyebrow">ALL PHARMACIES</p>
             <h2 id="orders-title">Orders <span class="count">{{ matching_order_ids|length }}</span></h2>
         </div>
+        <button type="button" class="order-action order-action-primary orders-mode-toggle" aria-pressed="false"
+            hidden>Start processing</button>
     </div>
     <nav class="order-filters" aria-label="Filter orders by status">
         {% for status in order_statuses %}
@@ -37,12 +50,15 @@
                 </tr>
             </thead>
             <tbody>
+                {% set ns = namespace(matched=0) %}
                 {% for order in orders %}
-                <tr data-order data-id="{{ order.id }}" data-pharmacy="{{ order.pharmacy }}"
-                    data-submitted-by="{{ order.submitted_by }}" data-date="{{ order.submit_date[:10] }}"
-                    data-state="{{ order.state }}"
-                    data-medicines="{{ order_items.get(order.id, [])|map(attribute='name')|join('|') }}" {% if order.id
-                    not in matching_order_ids %}hidden{% endif %}>
+                {% set match = order.id in matching_order_ids %}
+                {% if match %}{% set ns.matched = ns.matched + 1 %}{% endif %}
+                {% set visible = match and ns.matched <= limit %} <tr data-order data-id="{{ order.id }}"
+                    data-pharmacy="{{ order.pharmacy }}" data-submitted-by="{{ order.submitted_by }}"
+                    data-date="{{ order.submit_date[:10] }}" data-state="{{ order.state }}"
+                    data-medicines="{{ order_items.get(order.id, [])|map(attribute='name')|join('|') }}" {% if not
+                    visible %}hidden{% endif %}>
                     <td>
                         <div class="order-id"><span class="mono">#ORD-{{ order.id }}</span>
                             <button type="button" class="order-details-toggle" aria-expanded="false"
@@ -76,32 +92,87 @@
                                 role="status" aria-live="polite"></span>
                         </form>
                     </td>
-                </tr>
-                <tr class="order-details-row" id="order-details-{{ order.id }}" {% if order.id not in matching_order_ids
-                    %}hidden{% endif %}>
-                    <td colspan="7">
-                        <div class="order-details" aria-label="Medicines for order {{ order.id }}">
-                            {% for item in order_items.get(order.id, []) %}
-                            <div class="order-medicine"><strong>{{ item.name }}</strong>
-                                <span class="mono">{{item.barcode }}</span>
-                                <span>Requested: {{ item.wanted_qty }}</span>
-                                <span>Reserved:{{ item.reserved_qty }}</span>
-                                <span>Pending delivery: {{ item.pending_qty }}</span>
-                                <span>Shipped: {{ item.shipped_qty }}</span>
-                                <span>Refused: {{ item.refused_qty }}</span>
+                    </tr>
+                    <tr class="order-details-row" id="order-details-{{ order.id }}" {% if not visible %} hidden {% endif
+                        %}>
+                        <td colspan="7">
+                            <div class="order-details" aria-label="Medicines for order {{ order.id }}">
+                                <div class="order-details-heading">
+                                    <strong>Order #ORD-{{ order.id }}</strong>
+
+                                    {% if order.state == 'new' %}
+                                    <form data-processing-control method="post"
+                                        action="{{ url_for('start_order_processing', order_id=order.id) }}">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <button type="submit" class="order-action order-action-primary">
+                                            Start this order
+                                        </button>
+                                    </form>
+                                    {% endif %}
+                                </div>
+                                {% if order.state in ('processing', 'partially_delivered') and order_items.get(order.id)
+                                %}
+                                <form class="reservation-form" id="reservations-{{ order.id }}" method="post"
+                                    action="{{ url_for('update_order_reservations', order_id=order.id) }}">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    {% endif %}
+                                    {% for item in order_items.get(order.id, []) %}
+                                    <div class="order-medicine"><strong>{{ item.name }}</strong>
+                                        <span class="mono">{{item.barcode }}</span>
+                                        <span>Requested: {{ item.wanted_qty }}</span>
+                                        <span>Reserved:{{ item.reserved_qty }}</span>
+                                        <span>Pending delivery: {{ item.pending_qty }}</span>
+                                        <span>Shipped: {{ item.shipped_qty }}</span>
+                                        <span>Refused: {{ item.refused_qty }}</span>
+                                        <span>Available: {{ item.available }}</span>
+                                        {% if order.state in ('new', 'processing', 'partially_delivered') %}
+                                        <span>Suggested reservation: {{ suggestions[(order.id, item.idx)] }}</span>
+                                        {% endif %}
+                                        {% if order.state in ('processing', 'partially_delivered') %}
+                                        <span class="reservation-controls" data-processing-control>
+                                            <label for="reserve-{{ order.id }}-{{ item.idx }}">Reserve</label>
+                                            <input id="reserve-{{ order.id }}-{{ item.idx }}"
+                                                name="quantity_{{ item.idx }}" type="number" min="0"
+                                                max="{{ item.wanted_qty - item.refused_qty - item.shipped_qty }}"
+                                                step="1" value="{{ item.reserved_qty }}" required>
+                                            <button type="button"
+                                                class="use-suggestion order-action order-action-secondary"
+                                                data-target="reserve-{{ order.id }}-{{ item.idx }}"
+                                                data-quantity="{{ suggestions[(order.id, item.idx)] }}" hidden>Use
+                                                suggestion</button>
+                                        </span>
+                                        {% endif %}
+                                    </div>
+                                    {% else %}
+                                    <p>No medicines in this order.</p>
+                                    {% endfor %}
+                                    {% if order.state in ('processing', 'partially_delivered') and
+                                    order_items.get(order.id)
+                                    %}
+                                    <button type="submit" class="order-action order-action-primary"
+                                        data-processing-control>Save reservation</button>
+                                </form>
+                                {% endif %}
                             </div>
-                            {% else %}
-                            <p>No medicines in this order.</p>
-                            {% endfor %}
-                        </div>
-                    </td>
-                </tr>
-                {% endfor %}
-                <tr class="orders-empty" {% if matching_order_ids %}hidden{% endif %}>
-                    <td colspan="7" class="empty">No orders match this filter.</td>
-                </tr>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    <tr class="orders-empty" {% if matching_order_ids %}hidden{% endif %}>
+                        <td colspan="7" class="empty">No orders match this filter.</td>
+                    </tr>
             </tbody>
         </table>
+    </div>
+    <div class="table-footer catalog-footer">
+        <span class="orders-summary" aria-live="polite">Showing {{ shown }} of {{ total }} · {{ total - shown }}
+            remaining</span>
+        <form class="catalog-more orders-more" method="get" action="#orders" {% if shown==total %}hidden{% endif %}>
+            <input type="hidden" name="order_status" value="{{ order_status }}">
+            {% if order_search %}<input type="hidden" name="order_q" value="{{ order_search }}">{% endif %}
+            {% if query %}<input type="hidden" name="q" value="{{ query }}">{% endif %}
+            {% if customer_query %}<input type="hidden" name="customer_q" value="{{ customer_query }}">{% endif %}
+            <button type="submit" name="orders_shown" value="{{ shown + step }}">Show more</button>
+        </form>
     </div>
 </section>
 <script src="{{ url_for('static', filename='orders-warehouse.js') }}" defer></script>
