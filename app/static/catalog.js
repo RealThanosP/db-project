@@ -10,7 +10,10 @@
   const summary = catalog.querySelector(".catalog-summary");
   const more = catalog.querySelector(".catalog-more");
   const pageSize = Number(catalog.dataset.pageSize);
-  let limit = Math.max(pageSize, body.querySelectorAll("[data-medicine-name]:not([hidden])").length);
+  let limit = Math.max(
+    pageSize,
+    body.querySelectorAll("[data-medicine-name]:not([hidden])").length,
+  );
   const empty = body.querySelector(".search-empty");
   const error = catalog.querySelector(".search-error");
 

@@ -105,7 +105,8 @@
         }),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not submit order.");
+      if (!response.ok)
+        throw new Error(result.error || "Could not submit order.");
       items = [];
       if (save()) {
         message.textContent = `Order ${result.order_id} submitted.`;
@@ -113,7 +114,8 @@
         message.textContent = `Order ${result.order_id} submitted, but the saved cart could not be cleared. Check it before submitting again.`;
       }
     } catch (error) {
-      message.textContent = error.message || "Could not submit order. Please try again.";
+      message.textContent =
+        error.message || "Could not submit order. Please try again.";
     } finally {
       submitting = false;
       render();

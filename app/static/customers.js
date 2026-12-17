@@ -25,10 +25,16 @@
     const terms = input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
     let total = 0;
     for (const row of rows) {
-      const fields = [row.dataset.customerName, row.dataset.customerCity, row.dataset.customerEmail, row.dataset.customerVat,
-        ...row.dataset.customerPhones.split(", ")]
-        .map((field) => field.toLowerCase());
-      const match = terms.every((term) => fields.some((field) => matches(field, term)));
+      const fields = [
+        row.dataset.customerName,
+        row.dataset.customerCity,
+        row.dataset.customerEmail,
+        row.dataset.customerVat,
+        ...row.dataset.customerPhones.split(", "),
+      ].map((field) => field.toLowerCase());
+      const match = terms.every((term) =>
+        fields.some((field) => matches(field, term)),
+      );
       row.hidden = !match || total >= limit;
       if (match) total++;
     }
@@ -36,14 +42,28 @@
     count.textContent = total;
     summary.textContent = `Showing ${shown} of ${total} · ${total - shown} remaining`;
     empty.hidden = total > 0;
-    empty.firstElementChild.textContent = terms.length ? "No pharmacies match your search." : "No pharmacies yet.";
+    empty.firstElementChild.textContent = terms.length
+      ? "No pharmacies match your search."
+      : "No pharmacies yet.";
     more.hidden = shown === total;
     clear.hidden = !input.value;
   }
 
   form.addEventListener("submit", (event) => event.preventDefault());
-  input.addEventListener("input", () => { limit = pageSize; filter(); });
-  clear.addEventListener("click", () => { input.value = ""; limit = pageSize; filter(); input.focus(); });
-  more.addEventListener("submit", (event) => { event.preventDefault(); limit += pageSize; filter(); });
+  input.addEventListener("input", () => {
+    limit = pageSize;
+    filter();
+  });
+  clear.addEventListener("click", () => {
+    input.value = "";
+    limit = pageSize;
+    filter();
+    input.focus();
+  });
+  more.addEventListener("submit", (event) => {
+    event.preventDefault();
+    limit += pageSize;
+    filter();
+  });
   filter();
 })();
