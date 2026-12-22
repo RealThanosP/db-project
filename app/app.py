@@ -1,10 +1,11 @@
 import os
 import sqlite3
 import sys
+from collections import Counter
 from datetime import date, datetime, timezone
 from pathlib import Path
 from functools import wraps
-from flask import Flask, g, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, flash, g, jsonify, redirect, render_template, request, session, url_for
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
 from app.db import get_db, init_app
@@ -67,7 +68,7 @@ def create_app():
             if g.user is None:
                 session.clear()
 
-    # Custom role required decorator, to force warehouse and pharmacy workspaces to only logged in users
+    # Custom role required decorator, to force pharmacy workspaces to only logged in users
     def role_required(pharmacy_user):
         def decorator(view):
             @wraps(view)
@@ -128,15 +129,24 @@ def create_app():
             order_status = "new"
 
         order_search = request.args.get("order_q", "").strip()
-        orders = db.execute(get_query("find_all_orders.sql")).fetchall()
+        deliveries = db.execute(get_query("find_warehouse_deliveries.sql")).fetchall()
+        pending_order_ids = {delivery["order_id"] for delivery in deliveries if delivery["state"] == "pending"}
+        orders = [
+            order for order in db.execute(get_query("find_all_orders.sql"))
+            if order["id"] not in pending_order_ids
+        ]
 
         order_items = {}
         demand_by_medicine = {}
         order_info = {order["id"]: order for order in orders}
         all_order_items = db.execute(get_query("find_all_order_items.sql"))
+
         for item in all_order_items:
+            order = order_info.get(item["order_id"])
+            if order is None:
+                continue
             order_items.setdefault(item["order_id"], []).append(item)
-            if order_info[item["order_id"]]["state"] in ("new", "processing", "partially_delivered"):
+            if order["state"] in ("new", "processing", "partially_delivered"):
                 demand_by_medicine.setdefault(item["barcode"], []).append(item)
 
         suggestions = {}
@@ -175,7 +185,7 @@ def create_app():
             "warehouse.html", view="warehouse", medicines=medicines, query=q,
             customers=customers, customer_query=customer_query,
             matching_customer_ids=matching_customer_ids, 
-            orders=orders, order_items=order_items,
+            orders=orders, order_items=order_items, deliveries=deliveries,
             order_status=order_status, order_statuses=statuses, order_counts=order_counts,
             order_search=order_search, matching_order_ids=matching_order_ids, suggestions=suggestions
         )
@@ -204,11 +214,13 @@ def create_app():
     def start_order_processing(order_id):
         db = get_db()
         with db:
-            updated = db.execute('UPDATE "Order" SET state = ? WHERE id = ? AND state = ?',
-                                 ("processing", order_id, "new"))
+            updated = db.execute(
+                get_query("update_order_state.sql"),
+                ("processing", order_id, "new"),
+            )
         if not updated.rowcount:
             return "Order not found or no longer new. Reload the page.", 409
-        return redirect(url_for("warehouse", order_status="processing", open_order=order_id) + "#orders")
+        return redirect(url_for("warehouse", order_status="new", processing_mode=1) + "#orders")
 
     @app.post("/warehouse/orders/<int:order_id>/reservations")
     @role_required(False)
@@ -262,7 +274,71 @@ def create_app():
             db.rollback()
             return "The reservation conflicts with current stock or delivery quantities. Reload and try again.", 409
 
+        flash(str(order_id), "reservation-saved")
         return redirect(url_for("warehouse", order_status=order["state"], open_order=order_id) + "#orders")
+
+    @app.post("/warehouse/orders/<int:order_id>/prepare-delivery")
+    @role_required(False)
+    def prepare_delivery(order_id):
+        db = get_db()
+        orders_url = url_for("warehouse", order_status="all", open_order=order_id) + "#orders"
+        deliveries_url = url_for("warehouse") + "#deliveries"
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                order = db.execute(get_query("find_delivery_order.sql"), (order_id,)).fetchone()
+                if order is None:
+                    return "Order not found.", 404
+                if order["has_pending_delivery"]:
+                    return redirect(deliveries_url, code=303)
+                if order["state"] not in ("processing", "partially_delivered"):
+                    flash("Start processing this order before preparing a delivery.", "order-error")
+                    return redirect(orders_url, code=303)
+
+                remaining = {}
+                quantities = Counter()
+                batch_totals = Counter()
+                allocations = []
+                for option in db.execute(get_query("find_delivery_batch_options.sql"), (order_id,)):
+                    idx, batch_id = option["idx"], option["batch_id"]
+                    needed = remaining.setdefault(idx, option["reserved_for_delivery"])
+
+                    if batch_id is None:
+                        continue
+
+                    available = option["batch_available"] - batch_totals[batch_id]
+                    quantity = min(needed, available)
+                    if quantity <= 0:
+                        continue
+                    remaining[idx] -= quantity
+                    quantities[idx] += quantity
+                    batch_totals[batch_id] += quantity
+                    allocations.append((idx, batch_id, quantity))
+
+                if not remaining:
+                    flash("Save a reservation before preparing a delivery.", "order-error")
+                    return redirect(orders_url, code=303)
+                if any(remaining.values()):
+                    flash("There aren’t enough unexpired packs for the saved reservation. Review the reserved quantities.", "order-error")
+                    return redirect(orders_url, code=303)
+
+                delivery_id = db.execute(
+                    get_query("insert_delivery.sql"),
+                    (order["address_id"], order_id),
+                ).lastrowid
+                db.executemany(
+                    get_query("insert_delivery_item.sql"),
+                    [(idx, delivery_id, quantity, order_id, idx) for idx, quantity in quantities.items()],
+                )
+                db.executemany(
+                    get_query("insert_delivery_batch_allocation.sql"),
+                    [(idx, delivery_id, batch_id, quantity) for idx, batch_id, quantity in allocations],
+                )
+        except sqlite3.IntegrityError:
+            flash("Stock or reservations changed. Review the order and try again.", "order-error")
+            return redirect(orders_url, code=303)
+
+        return redirect(deliveries_url, code=303)
 
     @app.post("/order")
     def submit_order():
@@ -404,16 +480,16 @@ def create_app():
             elif password != confirm_password:
                 error = "Passwords do not match."
             elif mode == "existing":
-                if not db.execute('SELECT 1 FROM "Pharmacy" WHERE id = ?', (pharmacy_id,)).fetchone():
+                if not db.execute(get_query("find_pharmacy_from_id.sql"), (pharmacy_id,)).fetchone():
                     error = "Select an existing pharmacy."
-                elif db.execute('SELECT 1 FROM "User" WHERE employer_id = ? AND username = ?', (pharmacy_id, username)).fetchone():
+                elif db.execute(get_query("find_pharmacy_username.sql"), (pharmacy_id, username)).fetchone():
                     error = "That username is already in use at this pharmacy."
             elif mode == "new":
                 if (not pharmacy_name or not city or not street or not vat.isascii()
                         or not vat.isdigit() or len(vat) != 9
                         or any(len(value) > 255 for value in (pharmacy_name, city, street, email))):
                     error = "Enter a pharmacy name, city, street and 9-digit VAT number."
-                elif db.execute('SELECT 1 FROM "Pharmacy" WHERE VAT = ?', (int(vat),)).fetchone():
+                elif db.execute(get_query("find_pharmacy_from_vat.sql"), (int(vat),)).fetchone():
                     error = "A pharmacy with this VAT number already exists; select it instead."
             else:
                 error = "Choose how to associate your pharmacy."

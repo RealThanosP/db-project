@@ -775,6 +775,24 @@ footer span {
   width: 75px;
   font: inherit;
 }
+.order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.order-actions[hidden] {
+  display: none;
+}
+.reservation-feedback {
+  color: var(--accent);
+}
+.prepare-delivery:disabled + .reservation-feedback .delivery-ready-message {
+  display: none;
+}
+.order-feedback {
+  margin: 0 30px 16px;
+}
 .order-action {
   width: fit-content;
   padding: 8px 14px;
@@ -798,8 +816,12 @@ footer span {
   background: var(--white);
   color: var(--accent);
 }
-.order-action-secondary:hover {
+.order-action-secondary:enabled:hover {
   background: var(--soft);
+}
+.order-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 .order-action:focus-visible {
   outline: 2px solid var(--accent);

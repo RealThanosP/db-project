@@ -13,9 +13,11 @@
   const pageSize = Number(section.dataset.pageSize);
   let limit = Math.max(pageSize, rows.filter((row) => !row.hidden).length);
   const modeToggle = section.querySelector(".orders-mode-toggle");
+  const params = new URLSearchParams(window.location.search);
   const processingControls = [
     ...section.querySelectorAll("[data-processing-control]"),
   ];
+  const deliveryButtons = section.querySelectorAll(".prepare-delivery");
   const dateInputs = [
     ...section.querySelectorAll(".arrival-form [name=exp_doa]"),
   ];
@@ -31,7 +33,7 @@
   }
   modeToggle.hidden = false;
   setProcessingMode(
-    new URLSearchParams(window.location.search).has("open_order"),
+    params.get("processing_mode") === "1" || params.has("open_order"),
   );
   modeToggle.addEventListener("click", () =>
     setProcessingMode(modeToggle.getAttribute("aria-pressed") !== "true"),
@@ -47,6 +49,10 @@
   }
   function filter() {
     const terms = input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const processingTab = statusInput.value === "processing";
+    deliveryButtons.forEach((button) => {
+      button.disabled = !processingTab || button.dataset.hasReservation !== "true";
+    });
     let count = 0;
     for (const row of rows) {
       const fields = [
@@ -88,10 +94,7 @@
   rows.forEach((row) => {
     const toggle = row.querySelector(".order-details-toggle");
     toggle.hidden = false;
-    if (
-      new URLSearchParams(window.location.search).get("open_order") ===
-      row.dataset.id
-    ) {
+    if (params.get("open_order") === row.dataset.id) {
       toggle.setAttribute("aria-expanded", "true");
       toggle.textContent = "Hide";
     }
