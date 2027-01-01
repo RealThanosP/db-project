@@ -17,6 +17,24 @@
   );
   const empty = body.querySelector(".search-empty");
   const error = catalog.querySelector(".search-error");
+  const saved = history.state?.catalog;
+  if (saved) {
+    input.value = saved.query;
+    limit = saved.limit;
+    if (stockFilter) stockFilter.value = saved.stock;
+  }
+
+  window.addEventListener("pagehide", () => {
+    history.replaceState({
+      ...history.state,
+      catalog: {
+        query: input.value,
+        limit,
+        stock: stockFilter?.value,
+        scrollY: window.scrollY,
+      },
+    }, "");
+  });
 
   // A subsequence match allows omitted letters as well as ordinary substrings.
   function matches(text, term) {
@@ -113,6 +131,7 @@ if (visibleMatch) total++;
         );
         input.disabled = false;
         filter();
+        if (saved) window.scrollTo(0, saved.scrollY);
       })
       .catch(() => {
         error.hidden = false;

@@ -14,6 +14,19 @@
   let limit = Math.max(pageSize, rows.filter((row) => !row.hidden).length);
   const modeToggle = section.querySelector(".orders-mode-toggle");
   const params = new URLSearchParams(window.location.search);
+  const saved = history.state?.warehouseOrders;
+  if (saved) {
+    input.value = saved.query;
+    statusInput.value = saved.status;
+    limit = saved.limit;
+    filters.forEach((link) => {
+      if (link.dataset.status === saved.status) {
+        link.setAttribute("aria-current", "page");
+      } else {
+        link.removeAttribute("aria-current");
+      }
+    });
+  }
   const processingControls = [
     ...section.querySelectorAll("[data-processing-control]"),
   ];
@@ -33,7 +46,8 @@
   }
   modeToggle.hidden = false;
   setProcessingMode(
-    params.get("processing_mode") === "1" || params.has("open_order"),
+    saved?.processingMode ??
+      (params.get("processing_mode") === "1" || params.has("open_order")),
   );
   modeToggle.addEventListener("click", () =>
     setProcessingMode(modeToggle.getAttribute("aria-pressed") !== "true"),
@@ -97,7 +111,10 @@
   rows.forEach((row) => {
     const toggle = row.querySelector(".order-details-toggle");
     toggle.hidden = false;
-    if (params.get("open_order") === row.dataset.id) {
+    const expanded = saved
+      ? saved.expanded.includes(row.dataset.id)
+      : params.get("open_order") === row.dataset.id;
+    if (expanded) {
       toggle.setAttribute("aria-expanded", "true");
       toggle.textContent = "Hide";
     }
@@ -108,6 +125,22 @@
       document.getElementById(toggle.getAttribute("aria-controls")).hidden =
         !expanded;
     });
+  });
+  window.addEventListener("pagehide", () => {
+    const expanded = rows.filter((row) => {
+      const toggle = row.querySelector(".order-details-toggle");
+      return toggle.getAttribute("aria-expanded") === "true";
+    }).map((row) => row.dataset.id);
+    history.replaceState({
+      ...history.state,
+      warehouseOrders: {
+        query: input.value,
+        status: statusInput.value,
+        limit,
+        processingMode: modeToggle.getAttribute("aria-pressed") === "true",
+        expanded,
+      },
+    }, "");
   });
   search.addEventListener("submit", (event) => event.preventDefault());
   input.addEventListener("input", () => {

@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% set back_url = url_for('warehouse') + '#catalog' %}
 {% block title %}Medicine Composition{% endblock %}
 
 {% block content %}
@@ -39,11 +40,6 @@
             </tbody>
         </table>
     </div>
-
-    <a class="order-action order-action-primary"
-       href="{{ url_for('warehouse') }}#catalog">
-        Back to Catalog
-    </a>
 
 </section>
 

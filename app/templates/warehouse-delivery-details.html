@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% set back_url = url_for('warehouse') + '#deliveries' %}
 {% block title %}Delivery Details{% endblock %}
 
 {% block content %}
@@ -13,11 +14,6 @@
                 · {{ delivery.pharmacy }}
             </p>
         </div>
-
-        <a class="order-action order-action-secondary"
-           href="{{ url_for('warehouse') }}#deliveries">
-            Back to Deliveries
-        </a>
     </div>
 
     <div class="section-head">

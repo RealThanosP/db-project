@@ -11,6 +11,18 @@
   const more = catalog.querySelector(".catalog-more");
   const pageSize = Number(catalog.dataset.pageSize);
   let limit = Math.max(pageSize, rows.filter((row) => !row.hidden).length);
+  const saved = history.state?.customers;
+  if (saved) {
+    input.value = saved.query;
+    limit = saved.limit;
+  }
+
+  window.addEventListener("pagehide", () => {
+    history.replaceState({
+      ...history.state,
+      customers: { query: input.value, limit },
+    }, "");
+  });
 
   function matches(text, term) {
     let position = 0;

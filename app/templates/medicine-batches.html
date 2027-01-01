@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% set back_url = url_for('warehouse') + '#catalog' %}
 {% block title %}Batch Management{% endblock %}
 
 {% block content %}
@@ -180,10 +181,6 @@
                required>
 
         <button type="submit">Add Batch</button>
-
-        <a href="{{ url_for('warehouse') }}#catalog">
-            Back to Catalog
-        </a>
 
     </form>
 

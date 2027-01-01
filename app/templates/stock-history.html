@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% set back_url = url_for('warehouse') %}
 {% block title %}Stock Movement History{% endblock %}
 
 {% block content %}
@@ -12,11 +13,6 @@
                 Latest 100 inventory records.
             </p>
         </div>
-
-        <a class="order-action order-action-secondary"
-           href="{{ url_for('warehouse') }}">
-            Back to Warehouse
-        </a>
     </div>
 
     <div class="table-wrap">

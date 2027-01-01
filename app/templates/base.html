@@ -6,6 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{% block title %}{% endblock %} · PharmaStock</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  {% if view in ['warehouse', 'pharmacy'] %}
+  <script src="{{ url_for('static', filename='page-back.js') }}" defer></script>
+  {% endif %}
 </head>
 
 <body>
@@ -41,7 +44,14 @@
       {% endif %}
     </div>
   </header>
-  <main class="page">{% block content %}{% endblock %}</main>
+  <main class="page">
+    {% if back_url is defined %}
+    <a class="order-action order-action-secondary page-back" href="{{ back_url }}" data-page-back>
+      <span aria-hidden="true">←</span> Back
+    </a>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
   <footer>PharmaStock <span>·</span> {{ 'Catalog data and sample workspace' if view == 'pharmacy' else 'Interface
     preview with sample data' }}</footer>
 </body>
