@@ -20,4 +20,10 @@ SELECT m.barcode, m.commercial_name AS name,
 FROM Medicine m
 WHERE m.commercial_name LIKE ? -- pattern from python goes here
 OR CAST(m.barcode AS TEXT) LIKE ? -- pattern from python goes here
+OR EXISTS (
+    SELECT 1
+    FROM Medicine_Composition mc
+    WHERE mc.barcode = m.barcode
+    AND mc.substance_name LIKE ?
+)
 ORDER BY m.commercial_name, m.barcode;

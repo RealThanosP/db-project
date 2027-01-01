@@ -1,6 +1,29 @@
-SELECT o.id, o.submit_date, o.exp_doa, o.state, p.name AS pharmacy,
-       u.name AS submitted_by, COUNT(oi.idx) AS medicine_count,
-       COALESCE(SUM(oi.wanted_qty * m.unit_price), 0) AS estimated_total
+SELECT
+    o.id,
+    o.submit_date,
+    o.exp_doa,
+    CASE
+        WHEN o.state IN ('processing', 'partially_delivered')
+        AND EXISTS (
+            SELECT 1
+            FROM Order_Item_Totals t
+            WHERE t.order_id = o.id
+            AND t.shipped_qty > 0
+        )
+        AND NOT EXISTS (
+            SELECT 1
+            FROM Order_Item_Totals t
+            WHERE t.order_id = o.id
+            AND t.wanted_qty > t.refused_qty + t.shipped_qty
+        )
+        THEN 'awaiting_receipt'
+        ELSE o.state
+    END AS state,
+    p.name AS pharmacy,
+    u.name AS submitted_by,
+    COUNT(oi.idx) AS medicine_count,
+    COALESCE(SUM(oi.wanted_qty * m.unit_price), 0)
+        AS estimated_total
 FROM "Order" o
 JOIN Pharmacy p ON p.id = o.pharmacy_id
 JOIN "User" u ON u.id = o.user_id
