@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import sys
+import math
 from collections import Counter
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -97,14 +98,159 @@ def create_app():
         db = get_db()
 
         query = get_query("med_catalog.sql")
-        medicines = db.execute(query, (pattern, pattern)).fetchall()
+        medicines = db.execute(query, (pattern, pattern, pattern)).fetchall()
+
+        order_scope = request.args.get("order_scope", "all")
+
+        if order_scope not in ("all", "mine"):
+            order_scope = "all"
+
         orders = db.execute(
-            get_query("find_orders_from_pharmacy_id.sql"), (g.user["employer_id"],)
+            get_query("find_orders_from_pharmacy_id.sql"),
+            (
+                g.user["employer_id"],
+                order_scope,
+                g.user["id"]
+            )
         ).fetchall()
 
         return render_template(
-            "pharmacy.html", view="pharmacy", medicines=medicines, orders=orders, query=q
+            "pharmacy.html",
+            view="pharmacy",
+            medicines=medicines,
+            orders=orders,
+            query=q,
+            order_scope=order_scope
         )
+
+
+    @app.get("/pharmacy/orders/<int:order_id>")
+    @role_required(True)
+    def pharmacy_order_details(order_id):
+        db = get_db()
+
+        if not 0 < order_id <= 2**63 - 1:
+            return "Order not found.", 404
+
+        params = (
+            order_id,
+            g.user["employer_id"]
+        )
+
+        with db:
+            db.execute("BEGIN")
+
+            order = db.execute(
+                get_query("get_pharmacy_order_details.sql"),
+                params
+            ).fetchone()
+
+            if order is None:
+                return "Order not found.", 404
+
+            order_items = db.execute(
+                get_query("get_pharmacy_order_items.sql"),
+                params
+            ).fetchall()
+
+            deliveries = db.execute(
+                get_query("get_pharmacy_order_deliveries.sql"),
+                params
+            ).fetchall()
+
+        estimated_total = sum(
+            item["estimated_total"]
+            for item in order_items
+        )
+
+        return render_template(
+            "pharmacy-order-details.html",
+            view="pharmacy",
+            order=order,
+            order_items=order_items,
+            deliveries=deliveries,
+            estimated_total=estimated_total
+        )
+
+
+    @app.post("/pharmacy/orders/<int:order_id>/cancel")
+    @role_required(True)
+    def cancel_order(order_id):
+        db = get_db()
+
+        details_url = url_for(
+            "pharmacy_order_details",
+            order_id=order_id
+        )
+
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+
+                order = db.execute(
+                    get_query("get_order_cancellation_status.sql"),
+                    (order_id, g.user["employer_id"])
+                ).fetchone()
+
+                if order is None:
+                    return "Order not found.", 404
+
+                if (
+                    order["state"] not in (
+                        "new", "processing", "partially_delivered"
+                    )
+                    or order["cancellable_qty"] <= 0
+                ):
+                    flash(
+                        "There are no quantities to cancel.",
+                        "order-error"
+                    )
+                    return redirect(details_url, code=303)
+
+                db.execute(
+                    get_query("archive_cancelled_deliveries.sql"),
+                    (g.user["id"], order_id)
+                )
+
+                for query in (
+                    "delete_pending_delivery_allocations.sql",
+                    "delete_pending_delivery_items.sql",
+                    "delete_pending_deliveries.sql",
+                    "release_order_reservations.sql",
+                    "cancel_remaining_order_items.sql"
+                ):
+                    db.execute(get_query(query), (order_id,))
+
+                if order["shipped_qty"] == 0:
+                    new_state = "cancelled"
+
+                elif order["delivered_qty"] == order["shipped_qty"]:
+                    new_state = "completed"
+
+                elif order["delivered_qty"] > 0:
+                    new_state = "partially_delivered"
+
+                else:
+                    new_state = "processing"
+
+                db.execute(
+                    get_query("update_order_state.sql"),
+                    (new_state, order_id, order["state"])
+                )
+
+        except sqlite3.IntegrityError:
+            flash(
+                "Cancellation failed. Please try again.",
+                "order-error"
+            )
+            return redirect(details_url, code=303)
+
+        flash(
+            "Remaining order quantities cancelled successfully.",
+            "order-success"
+        )
+
+        return redirect(details_url, code=303)
 
     @app.get("/warehouse")
     @role_required(False)
@@ -117,19 +263,30 @@ def create_app():
         pattern = "%" + q + "%"
         db = get_db()
 
-        medicines = db.execute(get_query("med_catalog.sql"), (pattern, pattern)).fetchall()
+        medicines = db.execute(get_query("med_catalog.sql"), (pattern, pattern, pattern)).fetchall()
         customers = db.execute(get_query("customer_catalog.sql")).fetchall()
         matching_customer_ids = {customer["id"] for customer in customers
                                  if customer_matches(customer, customer_query)}
         order_status = request.args.get("order_status", "new")
 
-        statuses = ("all", "new", "processing", "partially_delivered", "completed", "cancelled")
+        statuses = (
+            "all",
+            "new",
+            "processing",
+            "awaiting_receipt",
+            "partially_delivered",
+            "completed",
+            "cancelled"
+        )
 
         if order_status not in statuses:
             order_status = "new"
 
         order_search = request.args.get("order_q", "").strip()
         deliveries = db.execute(get_query("find_warehouse_deliveries.sql")).fetchall()
+        cancelled_deliveries = db.execute(
+            get_query("get_cancelled_deliveries.sql")
+        ).fetchall()
         pending_order_ids = {delivery["order_id"] for delivery in deliveries if delivery["state"] == "pending"}
         orders = [
             order for order in db.execute(get_query("find_all_orders.sql"))
@@ -181,15 +338,346 @@ def create_app():
             return all(any(subsequence(field, term) for field in fields) for term in order_search.lower().split())
         matching_order_ids = {order["id"] for order in orders if (order_status == "all" or order["state"] == order_status) and order_matches(order)}
 
-        return render_template(
-            "warehouse.html", view="warehouse", medicines=medicines, query=q,
-            customers=customers, customer_query=customer_query,
-            matching_customer_ids=matching_customer_ids, 
-            orders=orders, order_items=order_items, deliveries=deliveries,
-            order_status=order_status, order_statuses=statuses, order_counts=order_counts,
-            order_search=order_search, matching_order_ids=matching_order_ids, suggestions=suggestions
+
+        expiry_alerts = db.execute(
+            get_query("get_expiring_batches.sql")
+        ).fetchall()
+
+        expired_count = sum(
+            batch["expiry_status"] == "Expired"
+            for batch in expiry_alerts
         )
 
+        expiring_count = sum(
+            batch["expiry_status"] == "Expiring soon"
+            for batch in expiry_alerts
+        )
+        low_stock_alerts = db.execute(
+            get_query("get_low_stock.sql")
+        ).fetchall()
+
+        out_of_stock_count = sum(
+            medicine["available"] == 0
+            for medicine in low_stock_alerts
+        )
+
+        low_stock_count = sum(
+            medicine["available"] > 0
+            for medicine in low_stock_alerts
+        )
+
+        return render_template(
+            "warehouse.html", view="warehouse",
+            medicines=medicines, query=q,
+            customers=customers, customer_query=customer_query,
+            matching_customer_ids=matching_customer_ids,
+            orders=orders, order_items=order_items,
+            deliveries=deliveries,
+            cancelled_deliveries=cancelled_deliveries,
+            order_status=order_status,
+            order_statuses=statuses,
+            order_counts=order_counts,
+            order_search=order_search,
+            matching_order_ids=matching_order_ids,
+            suggestions=suggestions,
+            expiry_alerts=expiry_alerts,
+            expired_count=expired_count,
+            expiring_count=expiring_count,
+            low_stock_alerts=low_stock_alerts,
+            out_of_stock_count=out_of_stock_count,
+            low_stock_count=low_stock_count
+        )
+
+    
+    
+    @app.get("/warehouse/deliveries/<int:delivery_id>")
+    @role_required(False)
+    def warehouse_delivery_details(delivery_id):
+        db = get_db()
+
+        delivery = db.execute(
+            get_query("get_warehouse_delivery_details.sql"),
+            (delivery_id,)
+        ).fetchone()
+
+        if delivery is None:
+            return "Delivery not found.", 404
+
+        delivery_items = db.execute(
+            get_query("get_warehouse_delivery_items.sql"),
+            (delivery_id,)
+        ).fetchall()
+
+        batches = db.execute(
+            get_query("get_warehouse_delivery_batches.sql"),
+            (delivery_id,)
+        ).fetchall()
+
+        order_deliveries = [
+            row for row in db.execute(
+                get_query("find_warehouse_deliveries.sql")
+            ).fetchall()
+            if row["order_id"] == delivery["order_id"]
+        ]
+
+        order_cancelled = [
+            row for row in db.execute(
+                get_query("get_cancelled_deliveries.sql")
+            ).fetchall()
+            if row["order_id"] == delivery["order_id"]
+        ]
+
+        return render_template(
+            "warehouse-delivery-details.html",
+            view="warehouse",
+            delivery=delivery,
+            delivery_items=delivery_items,
+            batches=batches,
+            order_deliveries=order_deliveries,
+            order_cancelled=order_cancelled
+        )
+    
+
+    @app.post("/warehouse/deliveries/<int:delivery_id>/dispatch")
+    @role_required(False)
+    def dispatch_delivery(delivery_id):
+        db = get_db()
+
+        back_url = url_for(
+            "warehouse_delivery_details",
+            delivery_id=delivery_id
+        )
+
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+
+                delivery = db.execute(
+                    get_query("get_warehouse_delivery_details.sql"),
+                    (delivery_id,)
+                ).fetchone()
+
+                if delivery is None:
+                    return "Delivery not found.", 404
+
+                if delivery["state"] != "pending":
+                    flash("Delivery has already been dispatched.",
+                          "delivery-error")
+                    return redirect(back_url, code=303)
+
+                order = db.execute(
+                    get_query("find_order_state.sql"),
+                    (delivery["order_id"],)
+                ).fetchone()
+
+                if order is None or order["state"] not in (
+                    "processing", "partially_delivered"
+                ):
+                    flash("Order is no longer active.", "delivery-error")
+                    return redirect(back_url, code=303)
+
+                items = db.execute(
+                    get_query("get_delivery_dispatch_items.sql"),
+                    (delivery_id,)
+                ).fetchall()
+
+                batches = db.execute(
+                    get_query("get_delivery_dispatch_batches.sql"),
+                    (delivery_id,)
+                ).fetchall()
+
+                if not items or not batches or any(
+                    item["quantity"] != item["allocated_qty"]
+                    for item in items
+                ):
+                    flash("Incomplete batch allocations.",
+                          "delivery-error")
+                    return redirect(back_url, code=303)
+
+                if any(
+                    batch["expired"]
+                    or batch["quantity"] > batch["available_qty"]
+                    for batch in batches
+                ):
+                    flash("Insufficient stock or expired batches.",
+                          "delivery-error")
+                    return redirect(back_url, code=303)
+
+                for item in items:
+                    db.execute(
+                        get_query("release_dispatched_reservation.sql"),
+                        (
+                            item["quantity"],
+                            item["order_id"],
+                            item["order_item_idx"]
+                        )
+                    )
+
+                selected = db.execute(
+                    get_query("dispatch_delivery.sql"),
+                    (delivery_id,)
+                )
+
+                if selected.rowcount != 1:
+                    raise sqlite3.IntegrityError(
+                        "Delivery status changed."
+                    )
+
+                for batch in batches:
+
+                    previous_movement_id = db.execute(
+                        get_query("get_last_stock_movement_id.sql")
+                    ).fetchone()["last_id"]
+
+                    updated = db.execute(
+                        get_query("decrease_batch_for_dispatch.sql"),
+                        (
+                            batch["quantity"],
+                            batch["batch_id"],
+                            batch["quantity"]
+                        )
+                    )
+
+                    if updated.rowcount != 1:
+                        raise sqlite3.IntegrityError(
+                            "Stock update failed."
+                        )
+
+                    movement = db.execute(
+                        get_query("set_stock_movement_context.sql"),
+                        (
+                            f"Dispatch delivery #DEL-{delivery_id}",
+                            g.user["id"],
+                            batch["batch_id"],
+                            previous_movement_id
+                        )
+                    )
+
+                    if movement.rowcount != 1:
+                        raise sqlite3.IntegrityError(
+                            "Stock history update failed."
+                        )
+
+        except sqlite3.IntegrityError:
+            flash(
+                "Dispatch failed. Please review delivery quantities.",
+                "delivery-error"
+            )
+            return redirect(back_url, code=303)
+
+        flash("Delivery dispatched successfully.", "delivery-success")
+
+        return redirect(back_url, code=303)
+
+
+    def receive_delivery(delivery_id, pharmacy_user):
+        db = get_db()
+
+        category = "order" if pharmacy_user else "delivery"
+
+        back_url = url_for(
+            "pharmacy" if pharmacy_user else "warehouse"
+        )
+
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+
+                delivery = db.execute(
+                    get_query("get_delivery_receipt_status.sql"),
+                    (delivery_id,)
+                ).fetchone()
+
+                if delivery is None:
+                    return "Delivery not found.", 404
+
+                if pharmacy_user and (
+                    delivery["pharmacy_id"] != g.user["employer_id"]
+                ):
+                    return "Delivery not found.", 404
+
+                if pharmacy_user:
+                    back_url = url_for(
+                        "pharmacy_order_details",
+                        order_id=delivery["order_id"]
+                    )
+                else:
+                    back_url = url_for(
+                        "warehouse_delivery_details",
+                        delivery_id=delivery_id
+                    )
+
+                if delivery["state"] != "dispatched":
+                    flash(
+                        "Delivery is not awaiting receipt.",
+                        f"{category}-error"
+                    )
+                    return redirect(back_url, code=303)
+
+                if delivery["order_state"] not in (
+                    "processing", "partially_delivered"
+                ):
+                    flash(
+                        "Order is no longer active.",
+                        f"{category}-error"
+                    )
+                    return redirect(back_url, code=303)
+
+                updated = db.execute(
+                    get_query("confirm_delivery_receipt.sql"),
+                    (delivery_id,)
+                )
+
+                if updated.rowcount != 1:
+                    raise sqlite3.IntegrityError(
+                        "Receipt confirmation failed."
+                    )
+
+                totals = db.execute(
+                    get_query("get_order_receipt_totals.sql"),
+                    (delivery["order_id"],)
+                ).fetchone()
+
+                if totals["delivered_qty"] == totals["required_qty"]:
+                    new_state = "completed"
+                else:
+                    new_state = "partially_delivered"
+
+                db.execute(
+                    get_query("update_order_state.sql"),
+                    (
+                        new_state,
+                        delivery["order_id"],
+                        totals["state"]
+                    )
+                )
+
+        except sqlite3.IntegrityError:
+            flash(
+                "Receipt confirmation failed. Please try again.",
+                f"{category}-error"
+            )
+            return redirect(back_url, code=303)
+
+        flash(
+            "Delivery receipt confirmed successfully.",
+            f"{category}-success"
+        )
+
+        return redirect(back_url, code=303)
+
+
+    @app.post("/pharmacy/deliveries/<int:delivery_id>/receive")
+    @role_required(True)
+    def confirm_pharmacy_receipt(delivery_id):
+        return receive_delivery(delivery_id, True)
+
+
+    @app.post("/warehouse/deliveries/<int:delivery_id>/receive")
+    @role_required(False)
+    def confirm_warehouse_receipt(delivery_id):
+        return receive_delivery(delivery_id, False)
+    
     @app.post("/warehouse/orders/<int:order_id>/arrival")
     @role_required(False)
     def update_order_arrival(order_id):
@@ -340,6 +828,658 @@ def create_app():
 
         return redirect(deliveries_url, code=303)
 
+
+    @app.post("/warehouse/medicines/add")
+    @role_required(False)
+    def add_medicine():
+        db = get_db()
+
+        try:
+            barcode = int(request.form.get("barcode", ""))
+            name = request.form.get("commercial_name", "").strip()
+            unit = request.form.get("measure_unit", "").strip()
+            package_qty = int(request.form.get("package_qty", ""))
+            price = float(request.form.get("unit_price", ""))
+
+            if (
+                not 0 < barcode <= 2**63 - 1
+                or not name
+                or len(name) > 255
+                or not unit
+                or len(unit) > 255
+                or not 0 < package_qty <= 2**63 - 1
+                or not math.isfinite(price)
+                or price < 0
+            ):
+                raise ValueError
+
+            substance_names = request.form.getlist("substance_name")
+            contents = request.form.getlist("content")
+            content_units = request.form.getlist("content_unit")
+
+            if not (
+                1 <= len(substance_names) <= 30
+                and len(substance_names) == len(contents)
+                and len(contents) == len(content_units)
+            ):
+                raise ValueError
+
+            composition = []
+            seen = set()
+
+            for substance, content, content_unit in zip(
+                substance_names, contents, content_units
+            ):
+                substance = substance.strip().lower()
+                content = float(content)
+                content_unit = content_unit.strip()
+
+                if (
+                    not substance
+                    or len(substance) > 255
+                    or substance in seen
+                    or not math.isfinite(content)
+                    or content <= 0
+                    or not content_unit
+                    or len(content_unit) > 255
+                ):
+                    raise ValueError
+
+                seen.add(substance)
+                composition.append(
+                    (substance, content, content_unit)
+                )
+
+        except ValueError:
+            flash(
+                "Invalid medicine or composition details.",
+                "medicine-error"
+            )
+            return redirect(url_for("warehouse") + "#catalog")
+
+        try:
+            with db:
+                db.execute(
+                    get_query("insert_medicine.sql"),
+                    (barcode, name, unit, package_qty, price)
+                )
+
+                for substance, content, content_unit in composition:
+
+                    db.execute(
+                        get_query("insert_active_substance.sql"),
+                        (substance,)
+                    )
+
+                    db.execute(
+                        get_query("insert_medicine_composition.sql"),
+                        (barcode, substance, content, content_unit)
+                    )
+
+        except sqlite3.IntegrityError:
+            flash(
+                "Medicine could not be added. "
+                "Check for duplicate barcode or invalid data.",
+                "medicine-error"
+            )
+            return redirect(url_for("warehouse") + "#catalog")
+
+        flash("Medicine added successfully.", "medicine-success")
+        return redirect(url_for("warehouse") + "#catalog")
+    
+    @app.route("/warehouse/medicines/<int:barcode>/edit",
+               methods=["GET", "POST"])
+    @role_required(False)
+    def edit_medicine(barcode):
+        db = get_db()
+
+        if not 0 < barcode <= 2**63 - 1:
+            return "Medicine not found.", 404
+
+        medicine = db.execute(
+            get_query("get_medicine.sql"),
+            (barcode,)
+        ).fetchone()
+
+        if medicine is None:
+            return "Medicine not found.", 404
+
+        if request.method == "POST":
+            try:
+                name = request.form.get(
+                    "commercial_name", ""
+                ).strip()
+
+                unit = request.form.get(
+                    "measure_unit", ""
+                ).strip()
+
+                package_qty = int(
+                    request.form.get("package_qty", "")
+                )
+
+                price = float(
+                    request.form.get("unit_price", "")
+                )
+
+                if (
+                    not name
+                    or len(name) > 255
+                    or not unit
+                    or len(unit) > 255
+                    or not 0 < package_qty <= 2**63 - 1
+                    or not math.isfinite(price)
+                    or price < 0
+                ):
+                    raise ValueError
+
+            except ValueError:
+                flash("Invalid medicine details.",
+                      "medicine-error")
+                return redirect(url_for(
+                    "edit_medicine", barcode=barcode
+                ))
+
+            try:
+                with db:
+                    result = db.execute(
+                        get_query("update_medicine.sql"),
+                        (name, unit, package_qty,
+                         price, barcode)
+                    )
+
+                    if result.rowcount == 0:
+                        return "Medicine not found.", 404
+
+            except sqlite3.IntegrityError:
+                flash("Could not update medicine.",
+                      "medicine-error")
+                return redirect(url_for(
+                    "edit_medicine", barcode=barcode
+                ))
+
+            flash("Medicine updated successfully.",
+                  "medicine-success")
+
+            return redirect(url_for("warehouse") + "#catalog")
+
+        return render_template(
+            "medicine-edit.html",
+            view="warehouse",
+            medicine=medicine
+        )
+
+    @app.post("/warehouse/medicines/<int:barcode>/delete")
+    @role_required(False)
+    def delete_medicine(barcode):
+        db = get_db()
+
+        if not 0 < barcode <= 2**63 - 1:
+            return "Medicine not found.", 404
+
+        try:
+            with db:
+                db.execute(
+                    get_query("delete_medicine_composition.sql"),
+                    (barcode,)
+                )
+
+                result = db.execute(
+                    get_query("delete_medicine.sql"),
+                    (barcode,)
+                )
+
+                if result.rowcount == 0:
+                    flash("Medicine not found.",
+                          "medicine-error")
+                else:
+                    flash("Medicine deleted successfully.",
+                          "medicine-success")
+
+        except sqlite3.IntegrityError:
+            flash(
+                "Cannot delete medicine because it is "
+                "linked to batches, orders or other records.",
+                "medicine-error"
+            )
+
+        return redirect(url_for("warehouse") + "#catalog")
+
+    @app.get("/warehouse/medicines/<int:barcode>/composition")
+    @role_required(False)
+    def medicine_composition(barcode):
+        db = get_db()
+
+        if not 0 < barcode <= 2**63 - 1:
+            return "Medicine not found.", 404
+
+        medicine = db.execute(
+            get_query("get_medicine.sql"),
+            (barcode,)
+        ).fetchone()
+
+        if medicine is None:
+            return "Medicine not found.", 404
+
+        composition = db.execute(
+            get_query("get_medicine_composition.sql"),
+            (barcode,)
+        ).fetchall()
+
+        return render_template(
+            "medicine-composition.html",
+            view="warehouse",
+            medicine=medicine,
+            composition=composition
+        )
+    
+
+    @app.route(
+        "/warehouse/medicines/<int:barcode>/batches",
+        methods=["GET", "POST"]
+    )
+    
+    @role_required(False)
+    def medicine_batches(barcode):
+        db = get_db()
+
+        if not 0 < barcode <= 2**63 - 1:
+            return "Medicine not found.", 404
+
+        medicine = db.execute(
+            get_query("get_medicine.sql"),
+            (barcode,)
+        ).fetchone()
+
+        if medicine is None:
+            return "Medicine not found.", 404
+
+        if request.method == "POST":
+            try:
+                number = int(
+                    request.form.get("number", "")
+                )
+
+                quantity = int(
+                    request.form.get("available_qty", "")
+                )
+
+                expiration = request.form.get(
+                    "exp_date", ""
+                ).strip()
+
+                expiration_date = date.fromisoformat(expiration)
+
+                if (
+                    not 0 < number <= 2**63 - 1
+                    or not 1 <= quantity <= 1000000
+                    or expiration_date < date.today()
+                ):
+                    raise ValueError
+
+                expiration = expiration_date.isoformat()
+
+            except ValueError:
+                flash("Invalid batch details.", "batch-error")
+                return redirect(url_for(
+                    "medicine_batches", barcode=barcode
+                ))
+
+            try:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+
+                    existing = db.execute(
+                        get_query("find_batch_by_number.sql"),
+                        (barcode, number)
+                    ).fetchone()
+
+                    if existing:
+                        flash(
+                            "Batch number already exists.",
+                            "batch-error"
+                        )
+                        return redirect(url_for(
+                            "medicine_batches", barcode=barcode
+                        ))
+
+                    previous_movement_id = db.execute(
+                        get_query("get_last_stock_movement_id.sql")
+                    ).fetchone()["last_id"]
+
+                    batch_id = db.execute(
+                        get_query("insert_batch.sql"),
+                        (barcode, expiration, quantity, number)
+                    ).lastrowid
+
+                    movement = db.execute(
+                        get_query("set_stock_movement_context.sql"),
+                        (
+                            "New batch registered",
+                            g.user["id"],
+                            batch_id,
+                            previous_movement_id
+                        )
+                    )
+
+                    if movement.rowcount != 1:
+                        raise sqlite3.IntegrityError(
+                            "Stock movement could not be recorded."
+                        )
+
+                flash("Batch added successfully.", "batch-success")
+
+            except sqlite3.IntegrityError:
+                flash("Could not add batch.", "batch-error")
+
+            return redirect(url_for(
+                "medicine_batches", barcode=barcode
+            ))
+
+        batches = db.execute(
+            get_query("get_medicine_batches.sql"),
+            (barcode,)
+        ).fetchall()
+
+        total_stock = sum(
+            batch["available_qty"] for batch in batches
+        )
+
+        stock_summary = db.execute(
+            get_query("get_medicine_stock_summary.sql"),
+            (barcode, barcode)
+        ).fetchone()
+
+        return render_template(
+            "medicine-batches.html",
+            view="warehouse",
+            medicine=medicine,
+            batches=batches,
+            total_stock=total_stock,
+            stock_summary=stock_summary,
+            today=date.today().isoformat()
+        )
+    
+
+    @app.post("/warehouse/medicines/<int:barcode>/batches/<int:batch_id>/quantity")
+    @role_required(False)
+    def update_batch_quantity(barcode, batch_id):
+        db = get_db()
+        back_url = url_for("medicine_batches", barcode=barcode)
+
+        if not (0 < barcode <= 2**63 - 1
+                and 0 < batch_id <= 2**63 - 1):
+            return "Batch not found.", 404
+
+        try:
+            quantity = int(request.form.get("quantity", ""))
+            reason = request.form.get("reason", "").strip()
+
+            if (
+                not 0 <= quantity <= 2**63 - 1
+                or not reason
+                or len(reason) > 500
+            ):
+                raise ValueError
+
+        except ValueError:
+            flash("Enter a valid quantity and reason.", "batch-error")
+            return redirect(back_url, code=303)
+
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+
+                batch = db.execute("""
+                    SELECT b.available_qty,
+                           date(b.exp_date) >=
+                           date('now', 'localtime') AS is_current,
+
+                           COALESCE((
+                               SELECT SUM(available_qty)
+                               FROM Batch
+                               WHERE med_id = b.med_id
+                               AND date(exp_date) >=
+                                   date('now', 'localtime')
+                           ), 0)
+                           -
+                           COALESCE((
+                               SELECT SUM(MAX(reserved_qty, pending_qty))
+                               FROM Order_Item_Totals
+                               WHERE medicine_id = b.med_id
+                           ), 0) AS unreserved_qty
+
+                    FROM Batch b
+                    WHERE b.id = ? AND b.med_id = ?
+                """, (batch_id, barcode)).fetchone()
+
+                if batch is None:
+                    return "Batch not found.", 404
+
+                reduction = batch["available_qty"] - quantity
+
+                if (
+                    batch["is_current"]
+                    and reduction > 0
+                    and reduction > batch["unreserved_qty"]
+                ):
+                    flash(
+                        "Cannot reduce stock below reserved quantities.",
+                        "batch-error"
+                    )
+                    return redirect(back_url, code=303)
+
+                if quantity == batch["available_qty"]:
+                    flash("Stock quantity is unchanged.", "batch-success")
+                    return redirect(back_url, code=303)
+
+                previous_movement_id = db.execute(
+                    get_query("get_last_stock_movement_id.sql")
+                ).fetchone()["last_id"]
+
+                db.execute(
+                    get_query("update_batch_quantity.sql"),
+                    (quantity, batch_id, barcode)
+                )
+
+                movement = db.execute(
+                    get_query("set_stock_movement_context.sql"),
+                    (
+                        reason,
+                        g.user["id"],
+                        batch_id,
+                        previous_movement_id
+                    )
+                )
+
+                if movement.rowcount != 1:
+                    raise sqlite3.IntegrityError(
+                        "Stock history could not be recorded."
+                    )
+
+        except sqlite3.IntegrityError:
+            flash(
+                "Cannot update stock due to existing reservations.",
+                "batch-error"
+            )
+            return redirect(back_url, code=303)
+
+        flash("Batch quantity updated successfully.", "batch-success")
+        return redirect(back_url, code=303)
+
+    @app.post("/warehouse/medicines/<int:barcode>/batches/<int:batch_id>/edit")
+    @role_required(False)
+    def edit_batch_details(barcode, batch_id):
+        db = get_db()
+        back_url = url_for("medicine_batches", barcode=barcode)
+
+        if not (0 < barcode <= 2**63 - 1
+                and 0 < batch_id <= 2**63 - 1):
+            return "Batch not found.", 404
+
+        try:
+            number = int(request.form.get("number", ""))
+            exp_date = date.fromisoformat(
+                request.form.get("exp_date", "")
+            )
+
+            if not 0 < number <= 2**63 - 1:
+                raise ValueError
+
+        except ValueError:
+            flash("Invalid batch details.", "batch-error")
+            return redirect(back_url, code=303)
+
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+
+                batch = db.execute("""
+                    SELECT b.available_qty,
+                           date(b.exp_date) >=
+                           date('now', 'localtime') AS is_current,
+
+                           COALESCE((
+                               SELECT SUM(available_qty)
+                               FROM Batch
+                               WHERE med_id = b.med_id
+                               AND date(exp_date) >=
+                                   date('now', 'localtime')
+                           ), 0)
+                           -
+                           COALESCE((
+                               SELECT SUM(MAX(reserved_qty, pending_qty))
+                               FROM Order_Item_Totals
+                               WHERE medicine_id = b.med_id
+                           ), 0) AS unreserved_qty
+
+                    FROM Batch b
+                    WHERE b.id = ? AND b.med_id = ?
+                """, (batch_id, barcode)).fetchone()
+
+                if batch is None:
+                    return "Batch not found.", 404
+
+                if (
+                    batch["is_current"]
+                    and exp_date < date.today()
+                    and batch["available_qty"] > 0
+                    and batch["available_qty"] > batch["unreserved_qty"]
+                ):
+                    flash(
+                        "Expiry change conflicts with reserved stock.",
+                        "batch-error"
+                    )
+                    return redirect(back_url, code=303)
+
+                result = db.execute(
+                    get_query("update_batch_details.sql"),
+                    {
+                        "number": number,
+                        "exp_date": exp_date.isoformat(),
+                        "batch_id": batch_id,
+                        "barcode": barcode
+                    }
+                )
+
+                if result.rowcount == 0:
+                    flash(
+                        "Duplicate batch number or batch linked "
+                        "to deliveries or returns.",
+                        "batch-error"
+                    )
+                    return redirect(back_url, code=303)
+
+        except sqlite3.IntegrityError:
+            flash("Could not update batch.", "batch-error")
+            return redirect(back_url, code=303)
+
+        flash("Batch details updated successfully.", "batch-success")
+        return redirect(back_url, code=303)
+
+
+    @app.post("/pharmacy/cart/check")
+    @role_required(True)
+    def check_cart_availability():
+        db = get_db()
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return jsonify(error="Invalid cart."), 400
+
+        if str(data.get("user_id")) != str(g.user["id"]):
+            return jsonify(error="Your account has changed."), 403
+
+        items = data.get("items")
+
+        if not isinstance(items, list) or not items:
+            return jsonify(error="Your cart is empty."), 400
+
+        warnings = []
+        seen = set()
+
+        with db:
+            db.execute("BEGIN")
+
+            for item in items:
+                if not isinstance(item, dict):
+                    return jsonify(error="Invalid cart item."), 400
+
+                barcode = item.get("barcode")
+                quantity = item.get("quantity")
+
+                if (
+                    not isinstance(barcode, str)
+                    or not barcode.isascii()
+                    or not barcode.isdigit()
+                    or len(barcode) > 19
+                    or not 0 < int(barcode) <= 2**63 - 1
+                    or str(int(barcode)) != barcode
+                    or barcode in seen
+                    or type(quantity) is not int
+                    or not 1 <= quantity <= 1_000_000
+                ):
+                    return jsonify(error="Invalid cart item."), 400
+
+                seen.add(barcode)
+
+                medicine = db.execute(
+                    get_query("get_cart_medicine_availability.sql"),
+                    (barcode,)
+                ).fetchone()
+
+                if medicine is None:
+                    return jsonify(
+                        error="A medicine no longer exists in the catalog."
+                    ), 400
+
+                if quantity > medicine["available"]:
+                    warnings.append({
+                        "medicine_name": medicine["medicine_name"],
+                        "status": (
+                            "unavailable"
+                            if medicine["available"] == 0
+                            else "insufficient"
+                        )
+                    })
+
+        return jsonify(warnings=warnings)
+
+    @app.get("/warehouse/stock-history")
+    @role_required(False)
+    def stock_history():
+        db = get_db()
+
+        stock_movements = db.execute(
+            get_query("get_stock_movements.sql")
+        ).fetchall()
+
+        return render_template(
+            "stock-history.html",
+            view="warehouse",
+            stock_movements=stock_movements
+        )
+    
     @app.post("/order")
     def submit_order():
         user_id = session.get("user_id")
@@ -412,6 +1552,12 @@ def create_app():
                 item_list,
             )
 
+        
+        flash(
+            f"Order #{order_id} submitted successfully.",
+            "order-success"
+        )
+        
         return jsonify(order_id=order_id), 201
 
     @app.route("/login", methods=["GET", "POST"])
