@@ -386,3 +386,152 @@ WHEN (OLD.state = 'dispatched' AND NEW.state NOT IN ('dispatched', 'delivered'))
 BEGIN
     SELECT RAISE(ABORT, 'Dispatched deliveries cannot be reverted or reassigned');
 END;
+
+-- Stock movement history
+
+CREATE TABLE IF NOT EXISTS Stock_Movement (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+    batch_id INTEGER NOT NULL,
+    batch_number INTEGER NOT NULL,
+
+    medicine_barcode INTEGER NOT NULL,
+    medicine_name TEXT NOT NULL,
+
+    old_quantity INTEGER NOT NULL
+        CHECK (typeof(old_quantity) = 'integer'
+               AND old_quantity >= 0),
+
+    new_quantity INTEGER NOT NULL
+        CHECK (typeof(new_quantity) = 'integer'
+               AND new_quantity >= 0),
+
+    movement_type TEXT NOT NULL
+        CHECK (movement_type IN (
+            'opening_balance',
+            'batch_added',
+            'quantity_increased',
+            'quantity_decreased',
+            'batch_removed'
+        )),
+
+    reason TEXT NOT NULL
+        CHECK (length(trim(reason)) > 0),
+
+    user_id INTEGER,
+
+    movement_date DATETIME NOT NULL
+        DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (user_id)
+        REFERENCES User(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS ix_stock_movement_batch
+ON Stock_Movement (batch_id);
+
+CREATE INDEX IF NOT EXISTS ix_stock_movement_date
+ON Stock_Movement (movement_date);
+
+CREATE TRIGGER IF NOT EXISTS track_batch_insert
+AFTER INSERT ON Batch
+BEGIN
+    INSERT INTO Stock_Movement (
+        batch_id,
+        batch_number,
+        medicine_barcode,
+        medicine_name,
+        old_quantity,
+        new_quantity,
+        movement_type,
+        reason
+    )
+    VALUES (
+        NEW.id,
+        NEW.number,
+        NEW.med_id,
+        (SELECT commercial_name
+         FROM Medicine
+         WHERE barcode = NEW.med_id),
+        0,
+        NEW.available_qty,
+        'batch_added',
+        'New batch added'
+    );
+END;
+
+CREATE TRIGGER IF NOT EXISTS track_batch_update
+AFTER UPDATE OF available_qty ON Batch
+
+WHEN OLD.available_qty <> NEW.available_qty
+
+BEGIN
+    INSERT INTO Stock_Movement (
+        batch_id,
+        batch_number,
+        medicine_barcode,
+        medicine_name,
+        old_quantity,
+        new_quantity,
+        movement_type,
+        reason
+    )
+    VALUES (
+        NEW.id,
+        NEW.number,
+        NEW.med_id,
+        (SELECT commercial_name
+         FROM Medicine
+         WHERE barcode = NEW.med_id),
+        OLD.available_qty,
+        NEW.available_qty,
+        CASE
+            WHEN NEW.available_qty > OLD.available_qty
+                THEN 'quantity_increased'
+            ELSE 'quantity_decreased'
+        END,
+        'Stock quantity changed'
+    );
+END;
+
+CREATE TRIGGER IF NOT EXISTS track_batch_delete
+AFTER DELETE ON Batch
+BEGIN
+    INSERT INTO Stock_Movement (
+        batch_id,
+        batch_number,
+        medicine_barcode,
+        medicine_name,
+        old_quantity,
+        new_quantity,
+        movement_type,
+        reason
+    )
+    VALUES (
+        OLD.id,
+        OLD.number,
+        OLD.med_id,
+        (SELECT commercial_name
+         FROM Medicine
+         WHERE barcode = OLD.med_id),
+        OLD.available_qty,
+        0,
+        'batch_removed',
+        'Batch removed'
+    );
+END;
+
+-- End stock movement history
+
+CREATE TABLE IF NOT EXISTS Cancelled_Delivery (
+    id INTEGER PRIMARY KEY,
+    delivery_id INTEGER NOT NULL,
+    order_id INTEGER NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity >= 0),
+    expected_arrival DATE,
+    cancelled_at DATETIME NOT NULL
+        DEFAULT CURRENT_TIMESTAMP,
+    cancelled_by INTEGER NOT NULL,
+    FOREIGN KEY (order_id) REFERENCES "Order"(id),
+    FOREIGN KEY (cancelled_by) REFERENCES "User"(id)
+);
