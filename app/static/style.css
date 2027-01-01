@@ -836,3 +836,293 @@ footer span {
     margin-right: 20px;
   }
 }
+
+/* Add Medicine */
+
+.medicine-add {
+    margin: 0 30px 20px;
+}
+
+.medicine-add summary {
+    display: block;
+    width: fit-content;
+    margin-left: auto;
+    cursor: pointer;
+    list-style: none;
+    padding: 12px 20px;
+    border-radius: 8px;
+}
+
+.medicine-add summary::-webkit-details-marker {
+    display: none;
+}
+
+.medicine-add summary:hover {
+    background: #205e4b;
+}
+
+.medicine-add .auth-form {
+    margin-top: 16px;
+    padding: 24px;
+    background: #f6f9f6;
+    border: 1px solid #e4ece7;
+    border-radius: 12px;
+}
+
+.medicine-add .auth-form input {
+    background: white;
+}
+
+.medicine-add .auth-form button {
+    margin-top: 10px;
+}
+
+/* Medicine action buttons */
+
+.medicine-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.medicine-actions form {
+    margin: 0;
+}
+
+.medicine-delete-button {
+    background: #fce8e8;
+    color: #b42318;
+    border: 1px solid #f3c5c5;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.medicine-delete-button:hover {
+    background: #b42318;
+    color: white;
+}
+
+.stock-info {
+    margin: 0 30px 16px;
+    padding: 12px 16px;
+    background: #fff8eb;
+    border: 1px solid #f0dfb8;
+    border-radius: 8px;
+    color: #80621f;
+    font-size: 13px;
+}
+
+.pharmacy-filters {
+    margin: 0 30px 20px;
+}
+
+.composition-card {
+    max-width: 760px;
+}
+
+.composition-card .table-wrap {
+    margin: 20px 0;
+    border: 1px solid #e4ece7;
+    border-radius: 10px;
+}
+
+.medicine-substances {
+    display: block;
+    margin-top: 5px;
+    font-size: 12px;
+    font-weight: 400;
+    color: #6c7e77;
+}
+
+.composition-row {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr auto;
+    gap: 12px;
+    align-items: end;
+    margin-bottom: 12px;
+}
+
+.composition-row label {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+
+.medicine-add .remove-composition {
+    background: #fce8e8;
+    color: #b42318;
+}
+
+@media (max-width: 700px) {
+    .composition-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+
+.batch-card {
+    max-width: 1200px;
+}
+
+.batch-card .table-wrap {
+    margin: 20px 0;
+    border: 1px solid #e4ece7;
+    border-radius: 10px;
+}
+
+.batch-stock {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #e8f4ec;
+    padding: 18px;
+    border-radius: 10px;
+    color: #28775f;
+}
+
+.medicine-actions {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+    width: max-content;
+}
+
+.medicine-actions > a,
+.medicine-actions > form {
+    flex-shrink: 0;
+}
+
+.medicine-actions .order-action,
+.medicine-actions .medicine-delete-button {
+    padding: 7px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+#catalog th,
+#catalog td {
+    padding-left: 12px;
+    padding-right: 12px;
+}
+
+.batch-update-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+    margin: 0;
+}
+
+.batch-update-form input[type="number"] {
+    width: 85px;
+    padding: 8px;
+    border: 1px solid #d5e0d9;
+    border-radius: 7px;
+    font: inherit;
+}
+
+.batch-detail-input {
+    width: 120px;
+    padding: 8px;
+    border: 1px solid #d5e0d9;
+    border-radius: 7px;
+    background: white;
+    font: inherit;
+}
+
+.batch-detail-input[type="date"] {
+    width: 150px;
+}
+
+.expiry-summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.expiry-empty {
+    padding: 20px 30px;
+    color: #28775f;
+    margin: 0;
+}
+
+.pharmacy-stock-filter {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 30px 20px;
+}
+
+.pharmacy-stock-filter select {
+    padding: 10px 14px;
+    border: 1px solid #d5e0d9;
+    border-radius: 8px;
+    background: white;
+    color: #28443a;
+    font: inherit;
+    cursor: pointer;
+}
+
+.batch-reason-input {
+    width: 180px;
+    padding: 8px;
+    border: 1px solid #d5e0d9;
+    border-radius: 7px;
+    background: white;
+    font: inherit;
+}
+
+.batch-card th,
+.batch-card td {
+    padding-left: 12px;
+    padding-right: 12px;
+}
+
+.stock-history th,
+.stock-history td {
+    padding: 14px 12px;
+}
+
+.stock-history-reason {
+    white-space: normal;
+    min-width: 180px;
+    max-width: 260px;
+    overflow-wrap: anywhere;
+}
+
+.stock-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+}
+
+.stock-summary-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: #e8f4ec;
+    color: #28775f;
+    padding: 18px;
+    border-radius: 10px;
+}
+
+.stock-summary-card strong {
+    font-size: 26px;
+}
+
+.stock-reserved {
+    background: #fff4db;
+    color: #956b20;
+}
+
+.stock-expired {
+    background: #fce8e8;
+    color: #ab3838;
+}

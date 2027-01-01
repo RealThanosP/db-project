@@ -91,8 +91,55 @@
     if (submitting || !items.length) return;
     submitting = true;
     render();
-    message.textContent = "Submitting order…";
+    message.textContent = "Checking stock availability…";
     try {
+          const checkResponse = await fetch(cart.dataset.checkUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": form.elements.csrf_token.value,
+        },
+        body: JSON.stringify({
+          user_id: cart.dataset.userId,
+          items: items.map(({ barcode, quantity }) => ({
+            barcode,
+            quantity
+          })),
+        }),
+      });
+
+      const checkResult = await checkResponse.json();
+
+      if (!checkResponse.ok) {
+        throw new Error(
+          checkResult.error || "Stock availability check failed."
+        );
+      }
+
+      if (checkResult.warnings.length > 0) {
+        const warningText = checkResult.warnings.map(
+          (warning) =>
+            `${warning.medicine_name}: ${
+              warning.status === "unavailable"
+                ? "Currently unavailable"
+                : "Insufficient stock"
+            }`
+        ).join("\n");
+
+        const confirmed = window.confirm(
+          "Stock availability warning:\n\n" +
+          warningText +
+          "\n\nYour order may be partially fulfilled. " +
+          "Do you want to continue?"
+        );
+
+        if (!confirmed) {
+          message.textContent = "Please review your cart.";
+          return;
+        }
+      }
+
+      message.textContent = "Submitting order…";
       const response = await fetch(form.action, {
         method: "POST",
         headers: {
@@ -109,7 +156,8 @@
         throw new Error(result.error || "Could not submit order.");
       items = [];
       if (save()) {
-        message.textContent = `Order ${result.order_id} submitted.`;
+    window.location.hash = "orders";
+    window.location.reload();
       } else {
         message.textContent = `Order ${result.order_id} submitted, but the saved cart could not be cleared. Check it before submitting again.`;
       }

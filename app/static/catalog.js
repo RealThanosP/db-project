@@ -3,6 +3,7 @@
   if (!catalog) return;
 
   const form = catalog.querySelector(".search");
+  const stockFilter = catalog.querySelector("#stock-filter");
   const input = form.querySelector("input");
   const clear = form.querySelector(".search-clear");
   const body = catalog.querySelector("tbody");
@@ -38,15 +39,34 @@
     for (const row of rows) {
       const name = row.dataset.medicineName.toLocaleLowerCase();
       const barcode = row.dataset.barcode.toLocaleLowerCase();
+      const substances = (
+        row.dataset.activeSubstances || ""
+      ).toLocaleLowerCase();
+
+      const query = input.value.toLocaleLowerCase().trim();
+
       const match = terms.every(
-        (term) => matches(name, term) || matches(barcode, term),
-      );
-      row.hidden = !match || total >= limit;
-      if (match) total++;
+        (term) => matches(name, term) || matches(barcode, term)
+      ) || (query.length > 0 && substances.includes(query));
+      
+
+    const stockMatch =
+      !stockFilter ||
+      stockFilter.value === "all" ||
+      row.dataset.stockStatus === stockFilter.value;
+
+const visibleMatch = match && stockMatch;
+
+row.hidden = !visibleMatch || total >= limit;
+
+if (visibleMatch) total++;
     }
     const catalogEmpty = body.querySelector(".catalog-empty");
     if (catalogEmpty) catalogEmpty.hidden = terms.length > 0 || rows.length > 0;
-    empty.hidden = total > 0 || terms.length === 0;
+    empty.hidden = total > 0 || (
+      terms.length === 0 &&
+      (!stockFilter || stockFilter.value === "all")
+    );
     const shown = Math.min(total, limit);
     count.textContent = total;
     summary.textContent = `Showing ${shown} of ${total} · ${total - shown} remaining`;
@@ -60,6 +80,9 @@
     filter();
   }
   input.addEventListener("input", resetSearch);
+  if (stockFilter) {
+    stockFilter.addEventListener("change", resetSearch);
+  }
   clear.addEventListener("click", () => {
     input.value = "";
     resetSearch();
