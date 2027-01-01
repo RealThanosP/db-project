@@ -1,0 +1,192 @@
+{% extends 'base.html' %}
+{% block title %}Batch Management{% endblock %}
+
+{% block content %}
+
+<section class="auth-card batch-card">
+
+    <h1>Batch Management</h1>
+
+    <p class="auth-intro">
+        {{ medicine.commercial_name }}
+        · {{ medicine.barcode }}
+    </p>
+
+    {% for message in get_flashed_messages(
+        category_filter=['batch-success']) %}
+        <p class="notice">{{ message }}</p>
+    {% endfor %}
+
+    {% for message in get_flashed_messages(
+        category_filter=['batch-error']) %}
+        <p class="auth-error">{{ message }}</p>
+    {% endfor %}
+
+    <div class="stock-summary-grid">
+
+    <div class="stock-summary-card">
+        <span>Physical Stock</span>
+        <strong>{{ stock_summary.physical_stock }}</strong>
+    </div>
+
+    <div class="stock-summary-card stock-reserved">
+        <span>Reserved / Pending</span>
+        <strong>{{ stock_summary.reserved_stock }}</strong>
+    </div>
+
+    <div class="stock-summary-card stock-expired">
+        <span>Unusable Stock</span>
+        <strong>{{ stock_summary.unusable_stock }}</strong>
+    </div>
+
+    <div class="stock-summary-card">
+        <span>Available Stock</span>
+        <strong>{{ stock_summary.available_stock }}</strong>
+    </div>
+
+    </div>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Batch Number</th>
+                    <th>Expiration Date</th>
+                    <th>Stock (packages)</th>
+                    <th>Update Quantity</th>
+                    <th>Edit Details</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for batch in batches %}
+                <tr>
+                    <td>
+                         <input type="number"
+                         class="batch-detail-input"
+                         name="number"
+                         value="{{ batch.number }}"
+                         form="batch-details-{{ batch.id }}"
+                         aria-label="Batch number"
+                         min="1"
+                         step="1"
+                         required>
+                    </td>
+                    <td>
+                        <input type="date"
+                                class="batch-detail-input"
+                                name="exp_date"
+                                value="{{ batch.exp_date }}"
+                                form="batch-details-{{ batch.id }}"
+                                aria-label="Expiry date"
+                                required>
+                    </td>
+                    <td>{{ batch.available_qty }}</td>
+                    <td>
+                        <form class="batch-update-form"
+                            method="post"
+                            action="{{ url_for('update_batch_quantity',
+                                                barcode=medicine.barcode,
+                                                batch_id=batch.id) }}">
+
+                            <input type="hidden"
+                                    name="csrf_token"
+                                    value="{{ csrf_token() }}">
+
+                            <input type="number"
+                                    name="quantity"
+                                    min="0"
+                                    step="1"
+                                    value="{{ batch.available_qty }}"
+                                    aria-label="New stock quantity"
+                                    required>
+
+                            <input type="text"
+                                    name="reason"
+                                    class="batch-reason-input"
+                                    placeholder="Reason for change"
+                                    aria-label="Reason for stock change"
+                                    maxlength="500"
+                                    required>
+
+                            <button type="submit"
+                                    class="order-action order-action-secondary">
+
+
+                                Update
+                            </button>
+                        </form>
+                    </td>
+                    <td>
+    <form id="batch-details-{{ batch.id }}"
+          method="post"
+          action="{{ url_for('edit_batch_details',
+                             barcode=medicine.barcode,
+                             batch_id=batch.id) }}">
+
+        <input type="hidden"
+               name="csrf_token"
+               value="{{ csrf_token() }}">
+
+        <button type="submit"
+                class="order-action order-action-secondary">
+            Save Details
+        </button>
+    </form>
+</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="3" class="empty">
+                        No batches registered.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <h2>Add New Batch</h2>
+
+    <form class="auth-form"
+          method="post"
+          action="{{ url_for('medicine_batches',
+                      barcode=medicine.barcode) }}">
+
+        <input type="hidden"
+               name="csrf_token"
+               value="{{ csrf_token() }}">
+
+        <label for="number">Batch Number</label>
+        <input id="number"
+               name="number"
+               type="number"
+               min="1"
+               required>
+
+        <label for="expiration">Expiration Date</label>
+        <input id="expiration"
+               name="exp_date"
+               type="date"
+               min="{{ today }}"
+               required>
+
+        <label for="quantity">Quantity (packages)</label>
+        <input id="quantity"
+               name="available_qty"
+               type="number"
+               min="1"
+               max="1000000"
+               required>
+
+        <button type="submit">Add Batch</button>
+
+        <a href="{{ url_for('warehouse') }}#catalog">
+            Back to Catalog
+        </a>
+
+    </form>
+
+</section>
+
+{% endblock %}

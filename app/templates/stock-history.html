@@ -1,0 +1,90 @@
+{% extends 'base.html' %}
+{% block title %}Stock Movement History{% endblock %}
+
+{% block content %}
+
+<section class="catalog workspace-section stock-history">
+
+    <div class="section-head">
+        <div>
+            <h2>Stock Movement History</h2>
+            <p class="muted">
+                Latest 100 inventory records.
+            </p>
+        </div>
+
+        <a class="order-action order-action-secondary"
+           href="{{ url_for('warehouse') }}">
+            Back to Warehouse
+        </a>
+    </div>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Date & Time</th>
+                    <th>Medicine</th>
+                    <th>Batch</th>
+                    <th>Before</th>
+                    <th>After</th>
+                    <th>Change</th>
+                    <th>Reason</th>
+                    <th>Performed By</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for movement in stock_movements %}
+                <tr>
+                    <td>{{ movement.movement_date }}</td>
+
+                    <td>
+                        <strong>{{ movement.medicine_name }}</strong>
+                        <small>{{ movement.medicine_barcode }}</small>
+                    </td>
+
+                    <td>{{ movement.batch_number }}</td>
+                    <td>{{ movement.old_quantity }}</td>
+                    <td>{{ movement.new_quantity }}</td>
+
+                    <td>
+                        {% if movement.movement_type == 'opening_balance' %}
+                            <span class="muted">Opening balance</span>
+
+                        {% elif movement.quantity_change > 0 %}
+                            <span class="status in">
+                                +{{ movement.quantity_change }}
+                            </span>
+
+                        {% elif movement.quantity_change < 0 %}
+                            <span class="status out">
+                                {{ movement.quantity_change }}
+                            </span>
+
+                        {% else %}
+                            0
+                        {% endif %}
+                    </td>
+
+                    <td class="stock-history-reason">
+                        {{ movement.reason }}
+                    </td>
+
+                    <td>{{ movement.performed_by }}</td>
+                </tr>
+
+                {% else %}
+                <tr>
+                    <td colspan="8" class="empty">
+                        No stock movements recorded.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+</section>
+
+{% endblock %}

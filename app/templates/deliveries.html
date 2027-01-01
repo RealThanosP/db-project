@@ -18,7 +18,15 @@
             <tbody>
                 {% for delivery in deliveries %}
                 <tr id="delivery-{{ delivery.id }}">
-                    <td class="mono">#DEL-{{ delivery.id }}</td>
+                    <td class="mono">
+                        #DEL-{{ delivery.id }}
+
+                        <a class="order-action order-action-secondary"
+                            href="{{ url_for('warehouse_delivery_details',
+                                            delivery_id=delivery.id) }}">
+                            View Details
+                        </a>
+                    </td>
                     <td>#ORD-{{ delivery.order_id }}</td>
                     <td>{{ delivery.pharmacy }}</td>
                     <td>{{ delivery.exp_doa or '—' }}</td>
@@ -26,6 +34,59 @@
                 </tr>
                 {% else %}
                 <tr><td class="empty" colspan="5">No deliveries yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="catalog workspace-section"
+         id="cancelled-deliveries">
+
+    <div class="section-head">
+        <h2>Cancelled Deliveries</h2>
+    </div>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Delivery</th>
+                    <th>Order</th>
+                    <th>Pharmacy</th>
+                    <th>Packages</th>
+                    <th>Cancelled at</th>
+                    <th>Cancelled by</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for delivery in cancelled_deliveries %}
+                <tr>
+                    <td class="mono">
+                        #DEL-{{ delivery.delivery_id }}
+                        <small class="muted">
+                            Record #{{ delivery.id }}
+                        </small>
+                    </td>
+                    <td>#ORD-{{ delivery.order_id }}</td>
+                    <td>{{ delivery.pharmacy }}</td>
+                    <td>{{ delivery.quantity }}</td>
+                    <td>{{ delivery.cancelled_at }}</td>
+                    <td>{{ delivery.cancelled_by }}</td>
+                    <td>
+                        <span class="status out">
+                            <i></i> Cancelled
+                        </span>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td class="empty" colspan="7">
+                        No cancelled deliveries yet.
+                    </td>
+                </tr>
                 {% endfor %}
             </tbody>
         </table>

@@ -1,0 +1,74 @@
+<section class="catalog workspace-section"
+         id="low-stock-alerts"
+         aria-labelledby="low-stock-title">
+
+    <div class="section-head">
+        <div>
+            <h2 id="low-stock-title">Low Stock Alerts</h2>
+            <p class="muted">
+                Medicines with fewer than 20 available packages.
+            </p>
+        </div>
+
+        <div class="expiry-summary">
+            <span class="status out">
+                <i></i>{{ out_of_stock_count }} out of stock
+            </span>
+
+            <span class="status low">
+                <i></i>{{ low_stock_count }} low stock
+            </span>
+        </div>
+    </div>
+
+    {% if low_stock_alerts %}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Medicine</th>
+                    <th>Barcode</th>
+                    <th>Non-expired Stock</th>
+                    <th>Reserved / Pending</th>
+                    <th>Available</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for medicine in low_stock_alerts %}
+                <tr>
+                    <td>{{ medicine.medicine_name }}</td>
+                    <td>{{ medicine.barcode }}</td>
+                    <td>{{ medicine.valid_stock }}</td>
+                    <td>{{ medicine.reserved_stock }}</td>
+                    <td>{{ medicine.available }}</td>
+
+                    <td>
+                        <span class="status {{ 'out' if
+                            medicine.available == 0 else 'low' }}">
+                            <i></i>{{ medicine.stock_status }}
+                        </span>
+                    </td>
+
+                    <td>
+                        <a class="order-action order-action-secondary"
+                           href="{{ url_for('medicine_batches',
+                                            barcode=medicine.barcode) }}">
+                            Manage Batches
+                        </a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% else %}
+        <p class="expiry-empty">
+            No low-stock medicines found.
+        </p>
+    {% endif %}
+
+</section>

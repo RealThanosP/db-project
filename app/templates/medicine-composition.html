@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% block title %}Medicine Composition{% endblock %}
+
+{% block content %}
+
+<section class="auth-card composition-card">
+
+    <h1>Medicine Composition</h1>
+
+    <p class="auth-intro">
+        {{ medicine.commercial_name }}
+        · {{ medicine.barcode }}
+    </p>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Active Substance</th>
+                    <th>Content</th>
+                    <th>Unit</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for item in composition %}
+                <tr>
+                    <td>{{ item.substance_name }}</td>
+                    <td>{{ item.content }}</td>
+                    <td>{{ item.content_unit }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="3" class="empty">
+                        No composition information available.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <a class="order-action order-action-primary"
+       href="{{ url_for('warehouse') }}#catalog">
+        Back to Catalog
+    </a>
+
+</section>
+
+{% endblock %}

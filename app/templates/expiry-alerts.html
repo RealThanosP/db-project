@@ -1,0 +1,84 @@
+<section class="catalog workspace-section"
+         id="expiry-alerts"
+         aria-labelledby="expiry-title">
+
+    <div class="section-head">
+        <div>
+            <h2 id="expiry-title">Expiry Alerts</h2>
+            <p class="muted">
+                Batches expiring within 30 days or already expired.
+            </p>
+        </div>
+
+        <div class="expiry-summary">
+            <span class="status out">
+                <i></i>{{ expired_count }} expired
+            </span>
+
+            <span class="status low">
+                <i></i>{{ expiring_count }} expiring soon
+            </span>
+        </div>
+    </div>
+
+    {% if expiry_alerts %}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Medicine</th>
+                    <th>Batch Number</th>
+                    <th>Stock</th>
+                    <th>Expiry Date</th>
+                    <th>Days Remaining</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for batch in expiry_alerts %}
+                <tr>
+                    <td>{{ batch.medicine_name }}</td>
+                    <td>{{ batch.batch_number }}</td>
+                    <td>{{ batch.available_qty }}</td>
+                    <td>{{ batch.exp_date }}</td>
+
+                    <td>
+                        {% if batch.days_left < 0 %}
+                            {{ -batch.days_left }} days overdue
+                        {% elif batch.days_left == 0 %}
+                            Expires today
+                        {% else %}
+                            {{ batch.days_left }} days
+                        {% endif %}
+                    </td>
+
+                    <td>
+                        <span class="status {{ 'out' if
+                            batch.expiry_status == 'Expired'
+                            else 'low' }}">
+                            <i></i>{{ batch.expiry_status }}
+                        </span>
+                    </td>
+
+                    <td>
+                        <a class="order-action order-action-secondary"
+                           href="{{ url_for('medicine_batches',
+                                            barcode=batch.barcode) }}">
+                            View Batch
+                        </a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% else %}
+        <p class="expiry-empty">
+            No expired or soon-to-expire batches in stock.
+        </p>
+    {% endif %}
+
+</section>

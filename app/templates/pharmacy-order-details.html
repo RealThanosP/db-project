@@ -1,0 +1,183 @@
+{% extends 'base.html' %}
+{% block title %}Order Details{% endblock %}
+
+{% block content %}
+
+<section class="catalog workspace-section">
+
+    <div class="section-head">
+        <div>
+            <h2>Order #ORD-{{ order.id }}</h2>
+
+            <p class="muted">
+                {{ order.pharmacy_name }} ·
+                Submitted by {{ order.submitted_by }}
+            </p>
+
+            <p>Order date: {{ order.submit_date[:10] }}</p>
+
+            <p>
+                Expected arrival: {{ order.exp_doa or 'Not assigned' }}
+            </p>
+
+            <p>
+                Status:
+                <strong>
+                    {{ order.state|replace('_', ' ')|capitalize }}
+                </strong>
+            </p>
+        </div>
+
+        <a class="order-action order-action-secondary"
+           href="{{ url_for('pharmacy') }}#orders">
+            Back to Orders
+        </a>
+    </div>
+
+    {% for message in get_flashed_messages(
+        category_filter=['order-success']) %}
+        <p class="notice">{{ message }}</p>
+    {% endfor %}
+
+    {% for message in get_flashed_messages(
+        category_filter=['order-error']) %}
+        <p class="auth-error">{{ message }}</p>
+    {% endfor %}
+
+    {% set cancellable_qty = order_items|sum(attribute='remaining_qty') %}
+
+    {% if order.state in ('new', 'processing', 'partially_delivered')
+      and cancellable_qty > 0 %}
+
+        <form method="post"
+            action="{{ url_for('cancel_order', order_id=order.id) }}"
+            onsubmit="return confirm('Cancel all remaining unshipped quantities?');">
+
+            <input type="hidden"
+                    name="csrf_token"
+                    value="{{ csrf_token() }}">
+
+            <button type="submit"
+                    class="medicine-delete-button">
+                Cancel Remaining Quantities
+            </button>
+
+        </form>
+
+    {% endif %}
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Medicine</th>
+                    <th>Requested</th>
+                    <th>Shipped</th>
+                    <th>Cancelled / Refused</th>
+                    <th>Remaining</th>
+                    <th>Current Price</th>
+                    <th>Estimated Total</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for item in order_items %}
+                <tr>
+                    <td>
+                        <strong>{{ item.medicine_name }}</strong>
+                        <small>{{ item.barcode }}</small>
+                    </td>
+
+                    <td>{{ item.requested_qty }}</td>
+                    <td>{{ item.shipped_qty }}</td>
+                    <td>{{ item.cancelled_qty }}</td>
+                    <td>{{ item.remaining_qty }}</td>
+
+                    <td>
+                        €{{ '%.2f'|format(item.current_unit_price) }}
+                    </td>
+
+                    <td>
+                        €{{ '%.2f'|format(item.estimated_total) }}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <div class="table-footer">
+        <strong>
+            Estimated order total:
+            €{{ '%.2f'|format(estimated_total) }}
+        </strong>
+    </div>
+
+</section>
+
+<section class="catalog workspace-section">
+
+    <div class="section-head">
+        <h2>Order Deliveries</h2>
+    </div>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Delivery</th>
+                    <th>Packages</th>
+                    <th>Dispatch Date</th>
+                    <th>Arrival Date</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for delivery in deliveries %}
+                <tr>
+                    <td>#DEL-{{ delivery.id }}</td>
+                    <td>{{ delivery.total_packages }}</td>
+                    <td>{{ delivery.dispatch_date or '—' }}</td>
+                    <td>{{ delivery.date_of_arrival or '—' }}</td>
+                    <td>{{ delivery.state|capitalize }}</td>
+                    <td>
+                        {% if delivery.state == 'dispatched' %}
+                            <form method="post"
+                                action="{{ url_for('confirm_pharmacy_receipt',
+                                                    delivery_id=delivery.id) }}"
+                                onsubmit="return confirm('Confirm delivery receipt?');">
+
+                                <input type="hidden"
+                                        name="csrf_token"
+                                        value="{{ csrf_token() }}">
+
+                                <button type="submit"
+                                        class="order-action order-action-primary">
+                                        Confirm Receipt
+                                </button>
+                            </form>
+
+                        {% elif delivery.state == 'delivered' %}
+                            <span class="status">Received</span>
+                        {% else %}
+                            —
+                        {% endif %}
+                </td>
+                </tr>
+
+                {% else %}
+                <tr>
+                    <td colspan="6" class="empty">
+                        No deliveries for this order yet.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+</section>
+
+{% endblock %}

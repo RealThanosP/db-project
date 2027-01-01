@@ -1,0 +1,228 @@
+{% extends 'base.html' %}
+{% block title %}Delivery Details{% endblock %}
+
+{% block content %}
+
+<section class="catalog workspace-section">
+
+    <div class="section-head">
+        <div>
+            <h2>Delivery #DEL-{{ delivery.id }}</h2>
+            <p class="muted">
+                Order #ORD-{{ delivery.order_id }}
+                · {{ delivery.pharmacy }}
+            </p>
+        </div>
+
+        <a class="order-action order-action-secondary"
+           href="{{ url_for('warehouse') }}#deliveries">
+            Back to Deliveries
+        </a>
+    </div>
+
+    <div class="section-head">
+        <div>
+            <p><strong>Status:</strong>
+                {{ delivery.state|capitalize }}
+            </p>
+
+            <p><strong>Expected arrival:</strong>
+                {{ delivery.exp_doa or '—' }}
+            </p>
+
+            {% if delivery.dispatch_date %}
+                <p>
+                    <strong>Dispatch date:</strong>
+                    {{ delivery.dispatch_date }}
+                </p>
+            {% endif %}
+
+            {% if delivery.date_of_arrival %}
+                <p>
+                    <strong>Arrival date:</strong>
+                    {{ delivery.date_of_arrival }}
+                 </p>
+            {% endif %}
+
+            <p><strong>Delivery address:</strong>
+                {{ delivery.street }}
+                {{ delivery.st_number or '' }},
+                {{ delivery.city }}
+            </p>
+        </div>
+    </div>
+
+    <div class="section-head">
+
+    <div>
+        {% for message in get_flashed_messages(
+            category_filter=['delivery-success']) %}
+            <p class="notice">{{ message }}</p>
+        {% endfor %}
+
+        {% for message in get_flashed_messages(
+            category_filter=['delivery-error']) %}
+            <p class="auth-error">{{ message }}</p>
+        {% endfor %}
+    </div>
+
+    {% if delivery.state == 'pending' %}
+
+        <form method="post"
+              action="{{ url_for('dispatch_delivery',
+                        delivery_id=delivery.id) }}"
+              onsubmit="return confirm('Proceed with this delivery?');">
+
+            <input type="hidden"
+                   name="csrf_token"
+                   value="{{ csrf_token() }}">
+
+            <button type="submit"
+                    class="order-action order-action-primary">
+                Dispatch Delivery
+            </button>
+
+        </form>
+        {% elif delivery.state == 'dispatched' %}
+
+    <form method="post"
+          action="{{ url_for('confirm_warehouse_receipt',
+                    delivery_id=delivery.id) }}"
+          onsubmit="return confirm('Record delivery receipt?');">
+
+        <input type="hidden"
+               name="csrf_token"
+               value="{{ csrf_token() }}">
+
+        <button type="submit"
+                class="order-action order-action-primary">
+            Record Receipt
+        </button>
+
+    </form>
+
+    {% endif %}
+
+</div>
+
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Medicine</th>
+                    <th>Requested</th>
+                    <th>This Delivery</th>
+                    <th>Pending</th>
+                    <th>Shipped</th>
+                    <th>Cancelled</th>
+                    <th>Not yet prepared</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for item in delivery_items %}
+                <tr>
+                    <td>{{ item.name }}</td>
+                    <td>{{ item.wanted_qty }}</td>
+                    <td>{{ item.delivery_qty }}</td>
+                    <td>{{ item.pending_qty }}</td>
+                    <td>{{ item.shipped_qty }}</td>
+                    <td>{{ item.refused_qty }}</td>
+                    <td>{{ item.remaining_qty }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+</section>
+
+<section class="catalog workspace-section">
+
+    <div class="section-head">
+        <h2>Selected Batches</h2>
+    </div>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Medicine</th>
+                    <th>Batch Number</th>
+                    <th>Expiry Date</th>
+                    <th>Packages</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for batch in batches %}
+                <tr>
+                    <td>{{ batch.name }}</td>
+                    <td>{{ batch.batch_number }}</td>
+                    <td>{{ batch.exp_date }}</td>
+                    <td>{{ batch.quantity }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td class="empty" colspan="4">
+                        No batch allocations recorded.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+</section>
+
+{% endblock %}
+
+<section class="catalog workspace-section">
+
+    <div class="section-head">
+        <h2>Order Delivery History</h2>
+    </div>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Delivery</th>
+                    <th>Packages</th>
+                    <th>Dispatch Date</th>
+                    <th>Arrival Date</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for entry in order_deliveries %}
+                <tr>
+                    <td>
+                        <a href="{{ url_for(
+                            'warehouse_delivery_details',
+                            delivery_id=entry.id) }}">
+                            #DEL-{{ entry.id }}
+                        </a>
+                    </td>
+                    <td>{{ entry.packages }}</td>
+                    <td>{{ entry.dispatch_date or '—' }}</td>
+                    <td>{{ entry.date_of_arrival or '—' }}</td>
+                    <td>{{ entry.state|capitalize }}</td>
+                </tr>
+                {% endfor %}
+
+                {% for entry in order_cancelled %}
+                <tr>
+                    <td>#DEL-{{ entry.delivery_id }}</td>
+                    <td>{{ entry.quantity }}</td>
+                    <td>—</td>
+                    <td>—</td>
+                    <td class="status out">Cancelled</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+</section>

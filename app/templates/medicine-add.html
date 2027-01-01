@@ -1,0 +1,106 @@
+{% for message in get_flashed_messages(
+    category_filter=['medicine-success']) %}
+    <p class="notice">{{ message }}</p>
+{% endfor %}
+
+{% for message in get_flashed_messages(
+    category_filter=['medicine-error']) %}
+    <p class="auth-error">{{ message }}</p>
+{% endfor %}
+
+<details class="medicine-add">
+    <summary class="order-action order-action-primary">
+        + Add Medicine
+    </summary>
+
+    <form class="auth-form"
+          method="post"
+          action="{{ url_for('add_medicine') }}">
+
+        <input type="hidden"
+               name="csrf_token"
+               value="{{ csrf_token() }}">
+
+        <label for="med-barcode">Barcode</label>
+        <input id="med-barcode" type="number"
+               name="barcode" min="1" required>
+
+        <label for="med-name">Medicine Name</label>
+        <input id="med-name" type="text"
+               name="commercial_name" maxlength="255" required>
+
+        <label for="med-unit">Measure Unit</label>
+        <input id="med-unit" type="text"
+               name="measure_unit" placeholder="e.g. tablets"
+               maxlength="255" required>
+
+        <label for="med-quantity">Package Quantity</label>
+        <input id="med-quantity" type="number"
+               name="package_qty" min="1" required>
+
+        <label for="med-price">Price (€)</label>
+        <input id="med-price" type="number"
+               name="unit_price" min="0" step="0.01" required>
+
+            
+        <fieldset>
+    <legend>Product Composition</legend>
+
+    <p class="muted">
+        Enter the composition stated in the official
+        product information.
+    </p>
+
+    <div id="composition-rows">
+
+        <div class="composition-row">
+
+            <label>
+                Active Substance
+                <input type="text"
+                       name="substance_name"
+                       maxlength="255"
+                       placeholder="Substance name"
+                       required>
+            </label>
+
+            <label>
+                Content
+                <input type="number"
+                       name="content"
+                       min="0.000001"
+                       step="any"
+                       required>
+            </label>
+
+            <label>
+                Unit
+                <input type="text"
+                       name="content_unit"
+                       maxlength="255"
+                       placeholder="e.g. mg"
+                       required>
+            </label>
+
+            <button type="button"
+                    class="remove-composition"
+                    hidden>
+                Remove
+            </button>
+
+        </div>
+
+    </div>
+
+    <button type="button" id="add-composition-row">
+        + Add another substance
+    </button>
+
+</fieldset>
+        <button type="submit">Save Medicine</button>
+
+    </form>
+</details>
+
+<script src="{{ url_for('static',
+    filename='medicine-add.js') }}" defer></script>

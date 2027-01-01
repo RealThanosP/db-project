@@ -77,6 +77,9 @@
                     <td>€{{ '%.2f'|format(order.estimated_total) }}</td>
                     <td>{{ order.state|replace('_', ' ')|capitalize }}</td>
                     <td>
+                        {% if order.state in ('cancelled', 'completed') %}
+                            {{ order.exp_doa or '—' }}
+                        {% else %}
                         <form class="arrival-form" method="post"
                             action="{{ url_for('update_order_arrival', order_id=order.id) }}">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -95,6 +98,7 @@
                                 <button type="submit">Save</button></noscript><span class="arrival-message"
                                 role="status" aria-live="polite"></span>
                         </form>
+                    {% endif %}
                     </td>
                     </tr>
                     <tr class="order-details-row" id="order-details-{{ order.id }}" {% if not visible %} hidden {% endif
@@ -159,7 +163,7 @@
                                         <button type="submit" class="order-action order-action-secondary prepare-delivery"
                                             formnovalidate data-has-reservation="{{ 'true' if has_reservation else 'false' }}"
                                             formaction="{{ url_for('prepare_delivery', order_id=order.id) }}"{% if
-                                            order_status != 'processing' or not has_reservation %} disabled{% endif %}>Prepare delivery</button>
+                                            order_status not in ('processing', 'partially_delivered') or not has_reservation %} disabled{% endif %}>Prepare delivery</button>
                                         {% if order.id|string in saved_reservation_order_ids %}
                                         <span class="reservation-feedback" role="status">{% if has_reservation %}Reservation saved.
                                             <span class="delivery-ready-message">You can prepare it for delivery.</span>
@@ -169,7 +173,69 @@
                                     </div>
                                 </form>
                                 {% endif %}
-                            </div>
+                                <h3>Delivery History</h3>
+
+                                {% set order_deliveries = deliveries
+                                    |selectattr('order_id', 'equalto', order.id)|list %}
+
+                                {% set order_cancelled = cancelled_deliveries
+                                    |selectattr('order_id', 'equalto', order.id)|list %}
+
+                                <div class="table-wrap">
+                                    <table>
+                                         <thead>
+                                            <tr>
+                                                <th>Delivery</th>
+                                                <th>Packages</th>
+                                                <th>Dispatch Date</th>
+                                                <th>Arrival Date</th>
+                                                <th>Status</th>
+                                                <th>Details</th>
+                                            </tr>
+                                        </thead>
+
+                                        <tbody>
+                                            {% for delivery in order_deliveries %}
+                                            <tr>
+                                                <td>#DEL-{{ delivery.id }}</td>
+                                                <td>{{ delivery.packages }}</td>
+                                                <td>{{ delivery.dispatch_date or '—' }}</td>
+                                                <td>{{ delivery.date_of_arrival or '—' }}</td>
+                                                <td>{{ delivery.state|capitalize }}</td>
+                                                <td>
+                                                    <a class="order-action order-action-secondary"
+                                                        href="{{ url_for('warehouse_delivery_details',
+                                                                        delivery_id=delivery.id) }}">
+                                                        View Details
+                                                    </a>
+                                                </td>
+                                            </tr>
+                                            {% endfor %}
+
+                                            {% for delivery in order_cancelled %}
+                                            <tr>
+                                                <td>#DEL-{{ delivery.delivery_id }}</td>
+                                                <td>{{ delivery.quantity }}</td>
+                                                <td>—</td>
+                                                <td>—</td>
+                                                <td>
+                                                    <span class="status out">Cancelled</span>
+                                                </td>
+                                                <td>{{ delivery.cancelled_at }}</td>
+                                            </tr>
+                                            {% endfor %}
+
+                                        {% if not order_deliveries and not order_cancelled %}
+                                        <tr>
+                                            <td colspan="6" class="empty">
+                                                No deliveries for this order yet.
+                                            </td>
+                                        </tr>
+                                        {% endif %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                         </td>
                     </tr>
                     {% endfor %}

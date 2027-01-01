@@ -1,9 +1,33 @@
 <section class="catalog workspace-section" id="orders" aria-labelledby="orders-title">
     <div class="section-head">
         <div>
-            <h2 id="orders-title">Recent orders</h2>
+            <h2 id="orders-title">Pharmacy order history</h2>
+
+            {% for message in get_flashed_messages(
+                category_filter=['order-success']) %}
+                <p class="notice">{{ message }}</p>
+            {% endfor %}
         </div>
     </div>
+    <nav class="order-filters pharmacy-filters">
+
+    <a href="{{ url_for('pharmacy', order_scope='all',
+                        q=query) }}#orders"
+       {% if order_scope == 'all' %}
+       aria-current="page"
+       {% endif %}>
+        All orders
+    </a>
+
+    <a href="{{ url_for('pharmacy', order_scope='mine',
+                        q=query) }}#orders"
+       {% if order_scope == 'mine' %}
+       aria-current="page"
+       {% endif %}>
+        My orders
+    </a>
+
+    </nav>
     <div class="table-wrap">
         <table>
             <thead>
@@ -15,6 +39,7 @@
                     <th>Estimated total</th>
                     <th>Status</th>
                     <th>Expected arrival</th>
+                    <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -27,9 +52,16 @@
                     <td>€{{ '%.2f'|format(order.estimated_total) }}</td>
                     <td>{{ order.state|replace('_', ' ')|capitalize }}</td>
                     <td>{{ order.exp_doa or '—' }}</td>
+                    <td>
+                        <a class="order-action order-action-secondary"
+                            href="{{ url_for('pharmacy_order_details',
+                                                order_id=order.id) }}">
+                            View Details
+                        </a>
+                    </td>
                 </tr>
                 {% else %}
-                <tr><td class="empty" colspan="7">No orders for this pharmacy yet.</td></tr>
+                <tr><td class="empty" colspan="8">No orders for this pharmacy yet.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

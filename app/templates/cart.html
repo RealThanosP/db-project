@@ -1,4 +1,8 @@
-<section class="catalog workspace-section" id="cart" aria-labelledby="cart-title" data-user-id="{{ g.user['id'] }}">
+<section class="catalog workspace-section"
+         id="cart"
+         aria-labelledby="cart-title"
+         data-user-id="{{ g.user['id'] }}"
+         data-check-url="{{ url_for('check_cart_availability') }}">
     <div class="section-head">
         <div>
             <h2 id="cart-title">Cart</h2>
