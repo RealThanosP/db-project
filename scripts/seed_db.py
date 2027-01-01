@@ -11,6 +11,13 @@ from faker import Faker
 from werkzeug.security import generate_password_hash
 
 ROOT = Path(__file__).resolve().parents[1]
+# Support the documented direct invocation as well as importing the seeder.
+if __package__ in (None, ""):
+    sys.path.insert(0, str(ROOT))
+
+from app.db import allocate_delivery_batches
+from scripts.seed_compositions import add_sample_composition
+
 DEFAULT_DATABASE = ROOT / "instance" / "pharma.sqlite"
 
 
@@ -31,6 +38,7 @@ def seed_database(database: Path, seed: int | None = None) -> None:
     try:
         connection.execute("PRAGMA foreign_keys = ON")
         with connection:
+            connection.execute("BEGIN IMMEDIATE")
             medicines = []
             for index in range(20):
                 barcode = rng.randrange(10**12, 10**13)
@@ -49,6 +57,7 @@ def seed_database(database: Path, seed: int | None = None) -> None:
                         round(rng.uniform(2, 30), 2),
                     ),
                 )
+                add_sample_composition(connection, barcode)
                 for _ in range(2):
                     connection.execute(
                         'INSERT INTO "Batch" (med_id, exp_date, available_qty, number) VALUES (?, ?, ?, ?)',
@@ -61,9 +70,14 @@ def seed_database(database: Path, seed: int | None = None) -> None:
                     )
                 medicines.append(barcode)
 
+            username = fake.user_name()
+            while connection.execute(
+                "SELECT 1 FROM User WHERE employer_id IS NULL AND username = ?", (username,)
+            ).fetchone():
+                username = fake.user_name()
             warehouse_user = connection.execute(
                 'INSERT INTO "User" (username, name, password, employer_id) VALUES (?, ?, ?, NULL)',
-                (fake.user_name(), fake.name(), password_hash),
+                (username, fake.name(), password_hash),
             ).lastrowid
             for _ in range(8):
                 address_id = connection.execute(
@@ -136,6 +150,8 @@ def seed_database(database: Path, seed: int | None = None) -> None:
                                     item_index,
                                 ),
                             )
+                        if not allocate_delivery_batches(connection, delivery_id):
+                            raise RuntimeError(f"Insufficient sample stock for delivery {delivery_id}.")
 
             violations = connection.execute(
                 'SELECT reason FROM "Schema_Violations" LIMIT 1'

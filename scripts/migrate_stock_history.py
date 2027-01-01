@@ -42,34 +42,9 @@ with closing(sqlite3.connect(DATABASE)) as db:
             "BEGIN IMMEDIATE;\n" + migration_sql
         )
 
-        result = db.execute("""
-            INSERT INTO Stock_Movement (
-                batch_id,
-                batch_number,
-                medicine_barcode,
-                medicine_name,
-                old_quantity,
-                new_quantity,
-                movement_type,
-                reason
-            )
-            SELECT
-                b.id,
-                b.number,
-                b.med_id,
-                m.commercial_name,
-                0,
-                b.available_qty,
-                'opening_balance',
-                'Opening balance at migration'
-            FROM Batch b
-            JOIN Medicine m ON m.barcode = b.med_id
-            WHERE NOT EXISTS (
-                SELECT 1
-                FROM Stock_Movement s
-                WHERE s.batch_id = b.id
-            )
-        """)
+        result = db.execute(
+            (ROOT / "app/queries/insert_missing_opening_balances.sql").read_text(encoding="utf-8")
+        )
 
         if db.execute("PRAGMA foreign_key_check").fetchall():
             raise RuntimeError("Foreign key violations found.")

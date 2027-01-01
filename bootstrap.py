@@ -2,6 +2,7 @@
 
 import re
 import secrets
+import sqlite3
 import subprocess
 import sys
 import venv
@@ -80,7 +81,7 @@ def main() -> None:
     print(
         "Created instance/pharma.sqlite"
         if created
-        else "Keeping existing instance/pharma.sqlite"
+        else "Updated and verified existing instance/pharma.sqlite"
     )
 
     print("Ready: .venv/bin/python -m flask --app app.app run --debug")
@@ -89,6 +90,6 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+    except (OSError, RuntimeError, sqlite3.Error, subprocess.CalledProcessError) as error:
         print(f"Bootstrap failed: {error}", file=sys.stderr)
         raise SystemExit(1) from error
