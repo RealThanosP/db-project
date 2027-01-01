@@ -719,6 +719,23 @@ footer span {
   font: inherit;
   padding: 5px;
 }
+.delivery-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.delivery-form input[type="date"] {
+  font: inherit;
+  padding: 5px;
+}
+.pharmacy-order-items summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+.pharmacy-order-items div {
+  margin-top: 8px;
+}
 .arrival-message {
   font-size: 0.8em;
 }

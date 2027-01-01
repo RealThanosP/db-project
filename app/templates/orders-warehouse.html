@@ -159,7 +159,7 @@
                                         <button type="submit" class="order-action order-action-secondary prepare-delivery"
                                             formnovalidate data-has-reservation="{{ 'true' if has_reservation else 'false' }}"
                                             formaction="{{ url_for('prepare_delivery', order_id=order.id) }}"{% if
-                                            order_status != 'processing' or not has_reservation %} disabled{% endif %}>Prepare delivery</button>
+                                            order_status not in ('processing', 'partially_delivered') or not has_reservation %} disabled{% endif %}>Prepare delivery</button>
                                         {% if order.id|string in saved_reservation_order_ids %}
                                         <span class="reservation-feedback" role="status">{% if has_reservation %}Reservation saved.
                                             <span class="delivery-ready-message">You can prepare it for delivery.</span>

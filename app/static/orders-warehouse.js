@@ -49,9 +49,12 @@
   }
   function filter() {
     const terms = input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    const processingTab = statusInput.value === "processing";
+    const processingTab = ["processing", "partially_delivered"].includes(
+      statusInput.value,
+    );
     deliveryButtons.forEach((button) => {
-      button.disabled = !processingTab || button.dataset.hasReservation !== "true";
+      button.disabled =
+        !processingTab || button.dataset.hasReservation !== "true";
     });
     let count = 0;
     for (const row of rows) {

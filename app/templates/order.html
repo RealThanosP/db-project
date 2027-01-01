@@ -23,7 +23,19 @@
                     <td class="mono">#ORD-{{ order.id }}</td>
                     <td>{{ order.submit_date[:10] }}</td>
                     <td>{{ order.submitted_by }}</td>
-                    <td>{{ order.medicine_count }}</td>
+                    <td>
+                        {% if order_items.get(order.id) %}
+                        <details class="pharmacy-order-items">
+                            <summary>{{ order.medicine_count }} medicines</summary>
+                            {% for item in order_items[order.id] %}
+                            <div>
+                                <strong>{{ item.name }}</strong>
+                                <small>Requested: {{ item.wanted_qty }} · Shipped: {{ item.shipped_qty }} · Refused: {{ item.refused_qty }}</small>
+                            </div>
+                            {% endfor %}
+                        </details>
+                        {% else %}{{ order.medicine_count }}{% endif %}
+                    </td>
                     <td>€{{ '%.2f'|format(order.estimated_total) }}</td>
                     <td>{{ order.state|replace('_', ' ')|capitalize }}</td>
                     <td>{{ order.exp_doa or '—' }}</td>

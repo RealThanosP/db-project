@@ -2,6 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
+from datetime import date, timedelta
 from pathlib import Path
 
 from app.app import create_app
@@ -189,6 +190,10 @@ class WarehouseOrderTests(unittest.TestCase):
         self.assertNotIn(order_row, self.client.get('/warehouse?order_status=all').data)
         self.assertIn(b'#DEL-1', response.data)
         self.assertIn(b'Pending</span>', response.data)
+        self.assertIn(b'aria-controls="delivery-details-1"', response.data)
+        delivery_details = response.data.split(b'id="delivery-details-1"', 1)[1].split(b'</tr>', 1)[0]
+        self.assertIn(b'<strong>Aspirin</strong>', delivery_details)
+        self.assertIn(b'Quantity: 3 packages', delivery_details)
         replay = self.client.post(prepare_url)
         self.assertEqual(replay.status_code, 303)
         self.assertEqual(replay.location, '/warehouse#deliveries')
@@ -220,6 +225,100 @@ class WarehouseOrderTests(unittest.TestCase):
         self.assertIn(f'data-id="{self.order}"'.encode(), response.data)
         with closing(sqlite3.connect(self.database)) as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM Delivery').fetchone()[0], 0)
+
+    def test_partial_dispatch_closes_order_and_refuses_unshipped_quantities(self):
+        today = date.today().isoformat()
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute('UPDATE "Order" SET submit_date = ? WHERE id = ?', (today, self.order))
+            db.execute('UPDATE Order_Items SET wanted_qty = 10 WHERE order_id = ?', (self.order,))
+            db.execute('INSERT INTO Batch (med_id, exp_date, available_qty, number) VALUES (123, ?, 6, 1)', ('2999-01-01',))
+        order_url = f'/warehouse/orders/{self.order}'
+        self.login(self.staff)
+        self.client.post(f'{order_url}/start')
+        self.client.post(f'{order_url}/reservations', data={'quantity_1': '6'})
+        self.client.post(f'{order_url}/prepare-delivery')
+        dispatch_url = '/warehouse/deliveries/1/dispatch'
+
+        page = self.client.get('/warehouse')
+        self.assertIn(b'name="dispatch_date"', page.data)
+        self.assertIn(b'Return to processing', page.data)
+        self.login(self.pharmacy_user)
+        self.assertEqual(self.client.post(dispatch_url, data={'dispatch_date': today}).status_code, 403)
+        self.login(self.staff)
+        future = (date.today() + timedelta(days=1)).isoformat()
+        response = self.client.post(dispatch_url, data={'dispatch_date': future}, follow_redirects=True)
+        self.assertIn(b'Enter a valid dispatch date', response.data)
+
+        response = self.client.post(dispatch_url, data={'dispatch_date': today}, follow_redirects=True)
+        self.assertIn(b'Delivery dispatched.', response.data)
+        self.assertIn(b'Dispatched</span>', response.data)
+        delivery_details = response.data.split(b'id="delivery-details-1"', 1)[1].split(b'</tr>', 1)[0]
+        self.assertIn(b'Quantity: 6 packages', delivery_details)
+        self.client.post(dispatch_url, data={'dispatch_date': today})
+        self.client.post('/warehouse/deliveries/1/return-to-processing')
+        with closing(sqlite3.connect(self.database)) as db:
+            self.assertEqual(db.execute('SELECT state, dispatch_date FROM Delivery').fetchall(), [('dispatched', today)])
+            self.assertEqual(db.execute('SELECT state FROM "Order" WHERE id = ?', (self.order,)).fetchone()[0], 'completed')
+            self.assertEqual(db.execute('SELECT wanted_qty, refused_qty, shipped_qty FROM Order_Item_Totals WHERE order_id = ?', (self.order,)).fetchall(), [(10, 4, 6)])
+            self.assertEqual(db.execute('SELECT available_qty FROM Batch').fetchone()[0], 0)
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM Commits').fetchone()[0], 0)
+            self.assertEqual(db.execute('SELECT reason FROM Schema_Violations').fetchall(), [])
+        self.assertEqual(self.client.post(f'{order_url}/reservations', data={'quantity_1': '1'}).status_code, 409)
+        self.login(self.pharmacy_user)
+        self.assertIn(b'Requested: 10', self.client.get('/pharmacy').data)
+        self.assertIn(b'Shipped: 6', self.client.get('/pharmacy').data)
+        self.assertIn(b'Refused: 4', self.client.get('/pharmacy').data)
+
+    def test_return_pending_delivery_preserves_reservations_and_stock(self):
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute('INSERT INTO Batch (med_id, exp_date, available_qty, number) VALUES (123, ?, 5, 1)', ('2999-01-01',))
+        self.login(self.staff)
+        order_url = f'/warehouse/orders/{self.order}'
+        self.client.post(f'{order_url}/start')
+        self.client.post(f'{order_url}/reservations', data={'quantity_1': '3'})
+        self.client.post(f'{order_url}/prepare-delivery')
+        self.assertEqual(self.client.post(f'{order_url}/reservations', data={'quantity_1': '2'}).status_code, 409)
+        response = self.client.post('/warehouse/deliveries/1/return-to-processing', follow_redirects=True)
+        self.assertIn(f'data-id="{self.order}"'.encode(), response.data)
+        with closing(sqlite3.connect(self.database)) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM Delivery').fetchone()[0], 0)
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM Selected_Delivery_Items_Batch').fetchone()[0], 0)
+            self.assertEqual(db.execute('SELECT commited_qty FROM Commits').fetchone()[0], 3)
+            self.assertEqual(db.execute('SELECT available_qty FROM Batch').fetchone()[0], 5)
+        self.assertEqual(self.client.post(f'{order_url}/reservations', data={'quantity_1': '2'}).status_code, 302)
+
+    def test_dispatch_allocates_batches_for_legacy_pending_delivery(self):
+        today = date.today().isoformat()
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute('UPDATE "Order" SET state = ?, submit_date = ? WHERE id = ?', ('processing', today, self.order))
+            db.execute('INSERT INTO Batch (med_id, exp_date, available_qty, number) VALUES (123, ?, 3, 1)', ('2999-01-01',))
+            db.execute('INSERT INTO Commits VALUES (?, 1, 3)', (self.order,))
+            delivery = db.execute('INSERT INTO Delivery (state, address_id, order_id) VALUES (?, 1, ?)', ('pending', self.order)).lastrowid
+            db.execute('INSERT INTO Delivery_Items VALUES (1, ?, 3, ?, 1)', (delivery, self.order))
+        self.login(self.staff)
+        response = self.client.post(f'/warehouse/deliveries/{delivery}/dispatch', data={'dispatch_date': today}, follow_redirects=True)
+        self.assertIn(b'Delivery dispatched.', response.data)
+        with closing(sqlite3.connect(self.database)) as db:
+            self.assertEqual(db.execute('SELECT quantity_delivered_per_batch FROM Selected_Delivery_Items_Batch').fetchall(), [(3,)])
+            self.assertEqual(db.execute('SELECT available_qty FROM Batch').fetchone()[0], 0)
+            self.assertEqual(db.execute('SELECT reason FROM Schema_Violations').fetchall(), [])
+
+    def test_expired_allocation_prevents_dispatch_without_changing_stock(self):
+        today = date.today()
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute('UPDATE "Order" SET submit_date = ?, state = ? WHERE id = ?', ((today - timedelta(days=2)).isoformat(), 'processing', self.order))
+            batch = db.execute('INSERT INTO Batch (med_id, exp_date, available_qty, number) VALUES (123, ?, 3, 1)', ((today - timedelta(days=1)).isoformat(),)).lastrowid
+            db.execute('INSERT INTO Commits VALUES (?, 1, 3)', (self.order,))
+            delivery = db.execute('INSERT INTO Delivery (state, address_id, order_id) VALUES (?, 1, ?)', ('pending', self.order)).lastrowid
+            db.execute('INSERT INTO Delivery_Items VALUES (1, ?, 3, ?, 1)', (delivery, self.order))
+            db.execute('INSERT INTO Selected_Delivery_Items_Batch VALUES (1, ?, ?, 3)', (delivery, batch))
+        self.login(self.staff)
+        response = self.client.post(f'/warehouse/deliveries/{delivery}/dispatch', data={'dispatch_date': today.isoformat()}, follow_redirects=True)
+        self.assertIn(b'An allocated batch has expired.', response.data)
+        with closing(sqlite3.connect(self.database)) as db:
+            self.assertEqual(db.execute('SELECT state, dispatch_date FROM Delivery').fetchall(), [('pending', None)])
+            self.assertEqual(db.execute('SELECT commited_qty FROM Commits').fetchone()[0], 3)
+            self.assertEqual(db.execute('SELECT available_qty FROM Batch').fetchone()[0], 3)
 
 
 if __name__ == '__main__':

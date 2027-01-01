@@ -28,6 +28,27 @@ def get_query(filename):
     """Helper to get queries from .sql files"""
     return (QUERY_DIR / filename).read_text(encoding="utf-8").strip().rstrip(";")
 
+def allocate_delivery_batches(db, delivery_id, dispatch_date):
+    remaining = {}
+    batch_totals = Counter()
+    allocations = []
+    for option in db.execute(get_query("find_delivery_batch_options.sql"), (delivery_id, dispatch_date)):
+        idx, batch_id = option["idx"], option["batch_id"]
+        needed = remaining.setdefault(idx, option["required_qty"])
+        if batch_id is None:
+            continue
+        quantity = min(needed, option["batch_available"] - batch_totals[batch_id])
+        if quantity <= 0:
+            continue
+        remaining[idx] -= quantity
+        batch_totals[batch_id] += quantity
+        allocations.append((idx, delivery_id, batch_id, quantity))
+
+    if any(remaining.values()):
+        return False
+    db.executemany(get_query("insert_delivery_batch_allocation.sql"), allocations)
+    return True
+
 def customer_matches(customer, search):
     """Checks for matching customers with search query"""
     fields = [(customer[field] or "").lower() for field in ("name", "city", "email", "vat")]
@@ -101,9 +122,13 @@ def create_app():
         orders = db.execute(
             get_query("find_orders_from_pharmacy_id.sql"), (g.user["employer_id"],)
         ).fetchall()
+        order_items = {}
+        for item in db.execute(get_query("find_pharmacy_order_items.sql"), (g.user["employer_id"],)):
+            order_items.setdefault(item["order_id"], []).append(item)
 
         return render_template(
-            "pharmacy.html", view="pharmacy", medicines=medicines, orders=orders, query=q
+            "pharmacy.html", view="pharmacy", medicines=medicines, orders=orders, query=q,
+            order_items=order_items
         )
 
     @app.get("/warehouse")
@@ -130,6 +155,9 @@ def create_app():
 
         order_search = request.args.get("order_q", "").strip()
         deliveries = db.execute(get_query("find_warehouse_deliveries.sql")).fetchall()
+        delivery_items = {}
+        for item in db.execute(get_query("find_warehouse_delivery_items.sql")):
+            delivery_items.setdefault(item["delivery_id"], []).append(item)
         pending_order_ids = {delivery["order_id"] for delivery in deliveries if delivery["state"] == "pending"}
         orders = [
             order for order in db.execute(get_query("find_all_orders.sql"))
@@ -185,9 +213,10 @@ def create_app():
             "warehouse.html", view="warehouse", medicines=medicines, query=q,
             customers=customers, customer_query=customer_query,
             matching_customer_ids=matching_customer_ids, 
-            orders=orders, order_items=order_items, deliveries=deliveries,
+            orders=orders, order_items=order_items, deliveries=deliveries, delivery_items=delivery_items,
             order_status=order_status, order_statuses=statuses, order_counts=order_counts,
-            order_search=order_search, matching_order_ids=matching_order_ids, suggestions=suggestions
+            order_search=order_search, matching_order_ids=matching_order_ids, suggestions=suggestions,
+            today=date.today().isoformat()
         )
 
     @app.post("/warehouse/orders/<int:order_id>/arrival")
@@ -238,6 +267,9 @@ def create_app():
             if order["state"] not in ("processing", "partially_delivered"):
                 db.rollback()
                 return "Start processing this order before reserving stock.", 409
+            if order["has_pending_delivery"]:
+                db.rollback()
+                return "Return the pending delivery to processing before editing reservations.", 409
 
             indices = [row["idx"] for row in db.execute(get_query("find_indeces_order_items.sql"), (order_id,))]
             expected = {f"quantity_{idx}" for idx in indices}
@@ -295,31 +327,9 @@ def create_app():
                     flash("Start processing this order before preparing a delivery.", "order-error")
                     return redirect(orders_url, code=303)
 
-                remaining = {}
-                quantities = Counter()
-                batch_totals = Counter()
-                allocations = []
-                for option in db.execute(get_query("find_delivery_batch_options.sql"), (order_id,)):
-                    idx, batch_id = option["idx"], option["batch_id"]
-                    needed = remaining.setdefault(idx, option["reserved_for_delivery"])
-
-                    if batch_id is None:
-                        continue
-
-                    available = option["batch_available"] - batch_totals[batch_id]
-                    quantity = min(needed, available)
-                    if quantity <= 0:
-                        continue
-                    remaining[idx] -= quantity
-                    quantities[idx] += quantity
-                    batch_totals[batch_id] += quantity
-                    allocations.append((idx, batch_id, quantity))
-
-                if not remaining:
+                reserved_items = db.execute(get_query("find_reserved_order_items.sql"), (order_id,)).fetchall()
+                if not reserved_items:
                     flash("Save a reservation before preparing a delivery.", "order-error")
-                    return redirect(orders_url, code=303)
-                if any(remaining.values()):
-                    flash("There aren’t enough unexpired packs for the saved reservation. Review the reserved quantities.", "order-error")
                     return redirect(orders_url, code=303)
 
                 delivery_id = db.execute(
@@ -328,17 +338,101 @@ def create_app():
                 ).lastrowid
                 db.executemany(
                     get_query("insert_delivery_item.sql"),
-                    [(idx, delivery_id, quantity, order_id, idx) for idx, quantity in quantities.items()],
+                    [(item["idx"], delivery_id, item["reserved_qty"], order_id, item["idx"])
+                     for item in reserved_items],
                 )
-                db.executemany(
-                    get_query("insert_delivery_batch_allocation.sql"),
-                    [(idx, delivery_id, batch_id, quantity) for idx, batch_id, quantity in allocations],
-                )
+                if not allocate_delivery_batches(db, delivery_id, date.today().isoformat()):
+                    db.rollback()
+                    flash("There aren’t enough unexpired packs for the saved reservation. Review the reserved quantities.", "order-error")
+                    return redirect(orders_url, code=303)
         except sqlite3.IntegrityError:
             flash("Stock or reservations changed. Review the order and try again.", "order-error")
             return redirect(orders_url, code=303)
 
         return redirect(deliveries_url, code=303)
+
+    @app.post("/warehouse/deliveries/<int:delivery_id>/dispatch")
+    @role_required(False)
+    def dispatch_delivery(delivery_id):
+        db = get_db()
+        deliveries_url = url_for("warehouse") + "#deliveries"
+        dispatch_date = request.form.get("dispatch_date", "").strip()
+        try:
+            if date.fromisoformat(dispatch_date).isoformat() != dispatch_date or dispatch_date > date.today().isoformat():
+                raise ValueError
+        except ValueError:
+            flash("Enter a valid dispatch date on or before today.", "delivery-error")
+            return redirect(deliveries_url, code=303)
+
+        try:
+            with db: # transaction for dispatching deliveries
+                db.execute("BEGIN IMMEDIATE")
+                delivery = db.execute(get_query("find_delivery.sql"), (delivery_id,)).fetchone()
+
+                if delivery is None:
+                    return "Delivery not found.", 404
+
+                if delivery["state"] != "pending":
+                    return redirect(deliveries_url, code=303)
+
+                if dispatch_date < delivery["submit_date"][:10]:
+                    flash("The dispatch date cannot be before the order date.", "delivery-error")
+                    return redirect(deliveries_url, code=303)
+
+                if delivery["order_state"] in ("completed", "cancelled"):
+                    flash("This order is already closed.", "delivery-error")
+                    return redirect(deliveries_url, code=303)
+
+                if db.execute(get_query("find_expired_delivery_batches.sql"), (delivery_id, dispatch_date)).fetchone():
+                    flash("An allocated batch has expired. Return the delivery to processing and prepare it again.", "delivery-error")
+                    return redirect(deliveries_url, code=303)
+
+                if not allocate_delivery_batches(db, delivery_id, dispatch_date):
+                    flash("There aren’t enough unexpired packs to dispatch this delivery. Return it to processing to revise the quantities.", "delivery-error")
+                    return redirect(deliveries_url, code=303)
+
+                order_id = delivery["order_id"]
+                if delivery["has_other_pending_delivery"]:
+                    db.execute(get_query("release_delivery_reservations.sql"), (delivery_id,))
+                else:
+                    db.execute("DELETE FROM Commits WHERE order_id = ?", (order_id,))
+
+                db.execute(get_query("dispatch_delivery.sql"), (dispatch_date, delivery_id))
+                db.execute(get_query("deduct_delivery_stock.sql"), (delivery_id,))
+
+                if not delivery["has_other_pending_delivery"]:
+                    db.execute(get_query("refuse_unshipped_order_items.sql"), (order_id,))
+                    db.execute('UPDATE "Order" SET state = ? WHERE id = ?', ("completed", order_id))
+        except sqlite3.IntegrityError:
+            flash("Dispatch could not be completed. Review the delivery quantities and available stock.", "delivery-error")
+            return redirect(deliveries_url, code=303)
+
+        flash("Delivery dispatched.", "delivery-success")
+        return redirect(deliveries_url, code=303)
+
+    @app.post("/warehouse/deliveries/<int:delivery_id>/return-to-processing")
+    @role_required(False)
+    def return_delivery_to_processing(delivery_id):
+        db = get_db()
+        deliveries_url = url_for("warehouse") + "#deliveries"
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                delivery = db.execute(get_query("find_delivery.sql"), (delivery_id,)).fetchone()
+                if delivery is None:
+                    return "Delivery not found.", 404
+                if delivery["state"] != "pending":
+                    flash("Only pending deliveries can be returned to processing.", "delivery-error")
+                    return redirect(deliveries_url, code=303)
+                db.execute("DELETE FROM Selected_Delivery_Items_Batch WHERE delivery_id = ?", (delivery_id,))
+                db.execute("DELETE FROM Delivery_Items WHERE delivery_id = ?", (delivery_id,))
+                db.execute("DELETE FROM Delivery WHERE id = ?", (delivery_id,))
+        except sqlite3.IntegrityError:
+            flash("The delivery could not be returned to processing.", "delivery-error")
+            return redirect(deliveries_url, code=303)
+
+        return redirect(url_for("warehouse", order_status=delivery["order_state"],
+                                open_order=delivery["order_id"]) + "#orders", code=303)
 
     @app.post("/order")
     def submit_order():

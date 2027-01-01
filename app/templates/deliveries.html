@@ -2,8 +2,13 @@
     <div class="section-head">
         <div>
             <h2 id="deliveries-title">Deliveries</h2>
+            <p>Dispatch closes the order. Any unshipped quantities are marked as refused.</p>
         </div>
     </div>
+    {% for category, message in get_flashed_messages(with_categories=true, category_filter=['delivery-error', 'delivery-success']) %}
+    <p class="{{ 'auth-error order-feedback' if category == 'delivery-error' else 'reservation-feedback order-feedback' }}"
+       role="{{ 'alert' if category == 'delivery-error' else 'status' }}">{{ message }}</p>
+    {% endfor %}
     <div class="table-wrap">
         <table>
             <thead>
@@ -11,18 +16,52 @@
                     <th>Delivery</th>
                     <th>Order</th>
                     <th>Pharmacy</th>
-                    <th>Expected arrival</th>
                     <th>Status</th>
+                    <th>Dispatch date</th>
                 </tr>
             </thead>
             <tbody>
                 {% for delivery in deliveries %}
                 <tr id="delivery-{{ delivery.id }}">
-                    <td class="mono">#DEL-{{ delivery.id }}</td>
+                    <td>
+                        <div class="order-id">
+                            <span class="mono">#DEL-{{ delivery.id }}</span>
+                            <button type="button" class="order-details-toggle delivery-details-toggle" aria-expanded="false"
+                                    aria-controls="delivery-details-{{ delivery.id }}" hidden>View</button>
+                        </div>
+                    </td>
                     <td>#ORD-{{ delivery.order_id }}</td>
                     <td>{{ delivery.pharmacy }}</td>
-                    <td>{{ delivery.exp_doa or '—' }}</td>
-                    <td><span class="status{% if delivery.state != 'delivered' %} low{% endif %}"><i></i>{{ delivery.state|capitalize }}</span></td>
+                    <td><span class="status{% if delivery.state == 'pending' %} low{% endif %}"><i></i>{{ delivery.state|capitalize }}</span></td>
+                    <td>
+                        {% if delivery.state == 'pending' %}
+                        <form class="delivery-form" method="post" action="{{ url_for('dispatch_delivery', delivery_id=delivery.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <label class="sr-only" for="dispatch-{{ delivery.id }}">Dispatch date for delivery {{ delivery.id }}</label>
+                            <input id="dispatch-{{ delivery.id }}" name="dispatch_date" type="date"
+                                   value="{{ today }}" min="{{ delivery.submit_date[:10] }}" max="{{ today }}" required>
+                            <button type="submit" class="order-action order-action-primary">Dispatch</button>
+                            <button type="submit" class="order-action order-action-secondary" formnovalidate
+                                    formaction="{{ url_for('return_delivery_to_processing', delivery_id=delivery.id) }}">Return to processing</button>
+                        </form>
+                        {% else %}
+                        {{ delivery.dispatch_date[:10] }}
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr class="order-details-row" id="delivery-details-{{ delivery.id }}">
+                    <td colspan="5">
+                        <div class="order-details" aria-label="Medicines for delivery {{ delivery.id }}">
+                            {% for item in delivery_items.get(delivery.id, []) %}
+                            <div class="order-medicine">
+                                <strong>{{ item.name }}</strong>
+                                <span>Quantity: {{ item.quantity }} {{ 'package' if item.quantity == 1 else 'packages' }}</span>
+                            </div>
+                            {% else %}
+                            <p>No medicines in this delivery.</p>
+                            {% endfor %}
+                        </div>
+                    </td>
                 </tr>
                 {% else %}
                 <tr><td class="empty" colspan="5">No deliveries yet.</td></tr>
@@ -31,3 +70,4 @@
         </table>
     </div>
 </section>
+<script src="{{ url_for('static', filename='deliveries.js') }}" defer></script>
